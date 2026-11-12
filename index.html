@@ -91,6 +91,16 @@ canvas{width:100%;display:block}
 .rec{margin-left:auto;min-height:36px;padding:4px 8px;font-size:.74rem;line-height:1.15;white-space:nowrap;flex:none;color:var(--alarm);border-color:var(--alarm)}
 .rec.start{color:var(--panel);background:var(--ok);border-color:var(--ok)}
 .gr.next{margin-left:auto;align-items:flex-end}
+.conn{display:flex;flex-direction:column;justify-content:center;gap:7px;margin-left:auto;padding:0;background:none;border:0;min-height:0;cursor:pointer}
+.conn span{display:flex;align-items:center;gap:5px;font:500 .7rem/1 var(--body);color:var(--muted);white-space:nowrap}
+@media (max-width:420px){.gread{gap:8px}.gv{font-size:clamp(1.3rem,6.9vw,2.6rem)}.nv{font-size:1.15rem}}
+@media (max-width:360px){.gread{gap:6px}.conn span{font-size:.62rem;gap:4px}.conn{padding:0}}
+.conn .dot{width:12px;height:12px}
+.conn + .gr.next{margin-left:6px}
+.gr.next .label,.gr.next .nv{white-space:nowrap}
+.nv.word{font-size:.85rem;padding-top:.35em}
+@media (max-width:420px){.gread{flex-wrap:wrap;row-gap:6px}}
+.gread .gr:not(.next){flex:none}
 .nv{font:600 1.35rem/1.15 var(--display);font-variant-numeric:tabular-nums;color:var(--ink)}
 .gread{flex:1 1 100%;min-width:0;flex-wrap:nowrap;gap:14px}
 .gv small{font-size:.45em;color:var(--muted);font-weight:400;margin-left:3px;letter-spacing:0}
@@ -127,7 +137,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 <body>
 <main>
   <header>
-    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v15</span></h1>
+    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v16</span></h1>
     <p class="sub">Vernier Go Direct O₂ corrected by Aranet4 barometric pressure. Logs once per minute.</p>
   </header>
 
@@ -192,6 +202,10 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
       <div class="gread" aria-live="polite">
         <div class="gr"><span class="label">Actual O₂</span><span class="gv" id="gO2">—<small>%</small></span></div>
         <div class="gr"><span class="label">CO₂</span><span class="gv co2-v" id="gCO2">—<small>ppm</small></span></div>
+        <button class="conn" id="connMini" type="button" aria-label="Sensor connections. Tap to go to the Connect buttons.">
+          <span><i class="dot" id="vDot2"></i>Vernier</span>
+          <span><i class="dot" id="aDot2"></i>Aranet</span>
+        </button>
         <div class="gr next"><span class="label">Next in</span><span class="nv" id="countdown">—</span></div>
       </div>
       <div class="rangebar">
@@ -254,7 +268,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 const $ = id => document.getElementById(id);
 const STD_ATM_KPA = 101.325;
 const STORE = 'o2mon.log.v1', SETTINGS = 'o2mon.settings.v1', EVENTS = 'o2mon.events.v1';
-const APP_VERSION = '15';
+const APP_VERSION = '16';
 const ARANET_SERVICES = ['0000fce0-0000-1000-8000-00805f9b34fb', 'f0cd1400-95da-4f4b-9ac8-aa55d312af0c'];
 const ARANET_READINGS = 'f0cd3001-95da-4f4b-9ac8-aa55d312af0c';
 const VERNIER_SERVICE = 'd91714ef-28b9-4f91-ba16-f0d9a604f112';
@@ -778,6 +792,7 @@ async function tick(){
   }
   const secs = Math.max(0, Math.round((nextTick - now)/1000));
   $('countdown').textContent = !settings.recording ? 'Stopped' : (vDevice || aranet || DEMO) ? `${secs} s` : '—';
+  $('countdown').classList.toggle('word', !settings.recording);
   updateAranetStatus(); updateVernierStatus(); updateStale();
   if (now < nextTick) return;
   nextTick = Math.ceil((now + 1) / 60000) * 60000;
@@ -861,7 +876,7 @@ function draw(){
   const rows = log.filter(r => r.t >= t0 - 5*60e3 && r.t <= t1 + 5*60e3);
   const inView = rows.filter(r => r.t >= t0 && r.t <= t1);
 
-  const L = 46, R = 50, gap = 30;
+  const L = 46, R = 62, gap = 30;
   const top1 = 10, h1 = 156, top2 = top1 + h1 + gap, h2 = 98, top3 = top2 + h2 + gap, h3 = H - top3 - 24;
   const pw = W - L - R;
   const xOf = t => L + (t - t0) / span * pw;
@@ -938,6 +953,30 @@ function draw(){
   ctx.fillStyle = ink; ctx.fillText('20.9', L+pw+4, yO(20.9));
   ctx.setLineDash([]);
 
+  // latest logged reading of each sensor, in the right margin of its graph
+  {
+    const last = k => { for (let i = log.length - 1; i >= 0; i--) if (log[i][k] != null) return log[i]; return null; };
+    const rv = last('raw'), rp = last('kpa'), rc = last('co2');
+    const old = r => !r || Date.now() - r.t > 3 * 60e3;          // greyed if older than 3 min
+    const avoid = [yO(settings.limit), yO(20.9)];                  // keep clear of the 23.5% / 20.9 labels
+    const place = (top, h, clash) => {
+      const mid = top + h / 2;
+      for (const y of [mid, mid - 28, mid + 28, top + 20, top + h - 14]) if (!clash.some(c => Math.abs(c - y) < 22)) return y;
+      return mid;
+    };
+    const badge = (y, who, val, color, r) => {
+      const x = L + pw + 6;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.font = '9px ' + css('--body'); ctx.fillStyle = ink; ctx.fillText(who, x, y - 9);
+      ctx.font = '700 12px ' + css('--display'); ctx.fillStyle = old(r) ? ink : color; ctx.globalAlpha = old(r) ? .55 : 1;
+      ctx.fillText(val, x, y + 5); ctx.globalAlpha = 1;
+    };
+    badge(place(top1, h1, avoid), 'Vernier', rv ? rv.raw.toFixed(2) + '%' : '—', acc, rv);
+    badge(place(top2, h2, []), 'Aranet', rp ? (rp.kpa / 101.325).toFixed(3) : '—', prs, rp);
+    badge(place(top3, h3, []), 'Aranet', rc ? String(rc.co2) : '—', cc, rc);
+    ctx.font = '11px ' + css('--display'); ctx.textBaseline = 'middle';
+  }
+
   // solid dividers between the three graphs
   ctx.strokeStyle = css('--ink'); ctx.globalAlpha = .45; ctx.lineWidth = 1.5;
   [top2 - gap / 2, top3 - gap / 2].forEach(y => { y = Math.round(y) + .5; ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(W - 4, y); ctx.stroke(); });
@@ -945,7 +984,7 @@ function draw(){
 
   // x labels
   ctx.fillStyle = ink; ctx.textBaseline = 'top';
-  const nx = Math.max(2, Math.min(6, Math.floor(pw / 95)));
+  const nx = Math.max(2, Math.min(6, Math.floor(pw / 115)));
   for (let i = 0; i <= nx; i++){
     const t = t0 + span * i / nx;
     ctx.textAlign = i === 0 ? 'left' : i === nx ? 'right' : 'center';
@@ -993,7 +1032,7 @@ function queueDraw(){ if (!drawQueued){ drawQueued = true; requestAnimationFrame
   cv.addEventListener('pointerdown', e => { if (!rangeH) return; drag = { x: e.clientX, end: viewEnd ?? liveEnd() }; try { cv.setPointerCapture(e.pointerId); } catch(_) {} });
   cv.addEventListener('pointermove', e => {
     if (!drag) return;
-    const span = rangeH * 3600e3, pw = cv.clientWidth - 96;
+    const span = rangeH * 3600e3, pw = cv.clientWidth - 108;
     viewEnd = clampEnd(drag.end - (e.clientX - drag.x) / pw * span);
     queueDraw();
   });
@@ -1010,6 +1049,13 @@ $('range').addEventListener('click', e => {
   $('range').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
   if (viewEnd != null) setViewEnd(viewEnd); else draw();
 });
+
+// ---------- mini connection dots by the graph ----------
+[['vDot','vDot2'], ['aDot','aDot2']].forEach(([src, dst]) => {
+  const copy = () => { $(dst).className = $(src).className; };
+  copy(); new MutationObserver(copy).observe($(src), { attributes: true, attributeFilter: ['class'] });
+});
+$('connMini').addEventListener('click', () => $('vDot').closest('section, .card, div').scrollIntoView({ behavior: 'smooth', block: 'center' }));
 
 // ---------- O2 supply marks ----------
 const fmtClock = t => new Date(t).toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit'});
