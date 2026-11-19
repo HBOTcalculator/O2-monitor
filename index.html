@@ -44,7 +44,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 button:disabled{opacity:.5;cursor:default}
 
 /* device strip */
-.devices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.devices{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .dev{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .dev-head{display:flex;align-items:center;gap:8px}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}
@@ -96,6 +96,9 @@ canvas{width:100%;display:block}
 @media (max-width:420px){.gread{gap:8px}.gv{font-size:clamp(1.3rem,6.9vw,2.6rem)}.nv{font-size:1.15rem}}
 @media (max-width:360px){.gread{gap:6px}.conn span{font-size:.62rem;gap:4px}.conn{padding:0}}
 .conn .dot{width:12px;height:12px}
+.conn{gap:5px}
+.gsub{font:600 .78rem/1.2 var(--display);color:var(--co2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.field select{border:1px solid var(--line);border-radius:8px;padding:9px 10px;background:var(--bg);min-height:44px;font-size:.9rem}
 .conn + .gr.next{margin-left:6px}
 .gr.next .label,.gr.next .nv{white-space:nowrap}
 .nv.word{font-size:.85rem;padding-top:.35em}
@@ -137,8 +140,8 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 <body>
 <main>
   <header>
-    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v16</span></h1>
-    <p class="sub">Vernier Go Direct O₂ corrected by Aranet4 barometric pressure. Logs once per minute.</p>
+    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v17</span></h1>
+    <p class="sub">Vernier Go Direct O₂ corrected by Aranet4 pressure, with Aranet4 units inside and outside the chamber. Logs once per minute.</p>
   </header>
 
   <div id="alarm" class="alarm" role="alert" hidden>
@@ -158,9 +161,14 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
       <button id="vBtn" class="primary" type="button">Connect Vernier</button>
     </div>
     <div class="dev">
-      <div class="dev-head"><span id="aDot" class="dot"></span><span class="dev-name" id="aName">Aranet4</span></div>
-      <div class="dev-detail" id="aDetail">Not connected</div>
-      <button id="aBtn" class="primary" type="button">Connect Aranet4</button>
+      <div class="dev-head"><span id="aDot_in" class="dot"></span><span class="dev-name" id="aName_in">Inside Aranet4</span></div>
+      <div class="dev-detail" id="aDetail_in">Not connected</div>
+      <button id="aBtn_in" class="primary" type="button">Connect inside Aranet</button>
+    </div>
+    <div class="dev">
+      <div class="dev-head"><span id="aDot_out" class="dot"></span><span class="dev-name" id="aName_out">Outside Aranet4</span></div>
+      <div class="dev-detail" id="aDetail_out">Not connected</div>
+      <button id="aBtn_out" class="primary" type="button">Connect outside Aranet</button>
     </div>
   </section>
   <label class="check" for="showAll"><input id="showAll" type="checkbox"> Show all nearby devices in the list (use if your sensor doesn't appear)</label>
@@ -181,7 +189,16 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
       <div class="kv"><span class="label">Carbon dioxide</span><span class="v co2-v" id="co2">— <small>ppm</small></span></div>
       <div class="kv"><span class="label">Vernier raw reading</span><span class="v" id="o2Raw">— <small>%</small></span></div>
     </div>
-    <div class="stamp"><span id="stamp">Waiting for both sensors</span></div>
+    <div class="stamp"><span id="stamp">Waiting for sensors</span></div>
+  </section>
+
+  <section class="supply" aria-label="Oxygen calibration">
+    <div class="row"><span class="label">O₂ calibration</span><span class="supply-state" id="calState">Factory calibration</span></div>
+    <div class="controls">
+      <button id="calBtn" class="primary" type="button">Calibrate to 20.9% now</button>
+      <button id="calReset" type="button" hidden>Reset to factory</button>
+    </div>
+    <p class="note">Tap in room air, before the oxygen goes on. The app averages 30 s of Vernier readings and scales them so this air reads 20.9%. The factor stays until you calibrate again, and every logged row records it.</p>
   </section>
 
   <section class="supply" aria-label="Oxygen supply">
@@ -201,10 +218,11 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
     <div class="row">
       <div class="gread" aria-live="polite">
         <div class="gr"><span class="label">Actual O₂</span><span class="gv" id="gO2">—<small>%</small></span></div>
-        <div class="gr"><span class="label">CO₂</span><span class="gv co2-v" id="gCO2">—<small>ppm</small></span></div>
+        <div class="gr"><span class="label">CO₂ inside</span><span class="gv co2-v" id="gCO2">—<small>ppm</small></span><span class="gsub" id="gCO2o">outside —</span></div>
         <button class="conn" id="connMini" type="button" aria-label="Sensor connections. Tap to go to the Connect buttons.">
           <span><i class="dot" id="vDot2"></i>Vernier</span>
-          <span><i class="dot" id="aDot2"></i>Aranet</span>
+          <span><i class="dot" id="aDot2_in"></i>Aranet in</span>
+          <span><i class="dot" id="aDot2_out"></i>Aranet out</span>
         </button>
         <div class="gr next"><span class="label">Next in</span><span class="nv" id="countdown">—</span></div>
       </div>
@@ -219,11 +237,13 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
       <button id="recBtn" type="button" class="rec">■ Stop &amp; save</button>
       </div>
     </div>
-    <canvas id="chart" height="460" style="touch-action:pan-y" aria-label="Actual oxygen percent, pressure and carbon dioxide over time"></canvas>
+    <canvas id="chart" height="560" style="touch-action:pan-y" aria-label="Actual oxygen percent, inside and outside pressure, inside and outside carbon dioxide, and their difference over time"></canvas>
     <div class="legend">
       <span><i style="background:var(--accent)"></i>Actual O₂ %</span>
       <span><i style="background:var(--press)"></i>Pressure, atm</span>
       <span><i style="background:var(--co2)"></i>CO₂, ppm</span>
+      <span><i style="background:var(--muted)"></i>Inside (solid)</span>
+      <span><i style="background:repeating-linear-gradient(90deg,var(--muted) 0 5px,transparent 5px 8px)"></i>Outside (dashed)</span>
       <span><i style="background:var(--alarm)"></i>Alarm limit</span>
       <span><i style="background:var(--warn);height:10px;opacity:.35"></i>O₂ supply off</span>
       <span><i style="background:var(--muted);height:10px;opacity:.4"></i>App paused by iOS</span>
@@ -254,10 +274,11 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
     <span class="label">Settings</span>
     <div class="settings">
       <label class="field" for="limit"><span class="label">High-O₂ alarm at (%)</span><input id="limit" type="number" step="0.1" min="19" max="100" value="23.5"></label>
+      <label class="field" for="vLoc"><span class="label">Vernier O₂ sensor is</span><select id="vLoc"><option value="out">Outside the chamber (sampling bled gas)</option><option value="in">Inside the chamber</option></select></label>
       <label class="field" for="refP"><span class="label">Sensor calibration pressure (atm)</span><input id="refP" type="number" step="0.001" min="0.5" max="1.2" value="1.000"></label>
     </div>
-    <div class="formula">actual O₂ % = raw % × (P<sub>cal</sub> ÷ P) &nbsp;·&nbsp; pO₂ = raw % ÷ 100 × P<sub>cal</sub></div>
-    <p class="note">The Go Direct O₂ sensor responds to oxygen partial pressure and is factory-calibrated to read 20.9% at 1 atm. Leave calibration pressure at 1.000 unless you recalibrate the sensor at another pressure. Each logged value is the average of the Vernier readings over that minute, paired with the latest Aranet4 pressure.</p>
+    <div class="formula">actual O₂ % = raw % × cal × (P<sub>cal</sub> ÷ P) &nbsp;·&nbsp; pO₂ = raw % × cal ÷ 100 × P<sub>cal</sub> &nbsp;·&nbsp; P from the Aranet4 beside the Vernier</div>
+    <p class="note">The Go Direct O₂ sensor responds to oxygen partial pressure and is factory-calibrated to read 20.9% at 1 atm. Leave calibration pressure at 1.000 unless you recalibrate the sensor at another pressure. Each logged value is the average of the Vernier readings over that minute, paired with the latest pressure from the Aranet4 on the same side of the chamber wall as the Vernier.</p>
     <p class="note">Keep this page open with the screen on. iOS pauses Bluetooth when the screen locks or you switch apps; set Auto-Lock to Never while monitoring. Alarm sound needs the ringer switch on.</p>
   </section>
 </main>
@@ -268,7 +289,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 const $ = id => document.getElementById(id);
 const STD_ATM_KPA = 101.325;
 const STORE = 'o2mon.log.v1', SETTINGS = 'o2mon.settings.v1', EVENTS = 'o2mon.events.v1';
-const APP_VERSION = '16';
+const APP_VERSION = '17';
 const ARANET_SERVICES = ['0000fce0-0000-1000-8000-00805f9b34fb', 'f0cd1400-95da-4f4b-9ac8-aa55d312af0c'];
 const ARANET_READINGS = 'f0cd3001-95da-4f4b-9ac8-aa55d312af0c';
 const VERNIER_SERVICE = 'd91714ef-28b9-4f91-ba16-f0d9a604f112';
@@ -278,16 +299,35 @@ const DEMO = /[?&]demo\b/.test(location.search);
 let log = [];            // {t, raw, kpa, actual, po2Atm}
 let vSamples = [];       // raw O2 % samples within current minute
 let vLast = null, vLastAt = 0;
-let aranet = null;       // {device, char, kpa, tempC, rh, co2, at}
 let vDevice = null;
 let alarmSilenced = false, alarmOn = false;
 let audioCtx = null, beepTimer = null, wakeLock = null;
 let rangeH = 6;
 let viewEnd = null;      // null = follow live; otherwise end time of the visible window
 let staleSilenced = false, staleBeepAt = 0;
-let settings = {limit:23.5, refP:1.0, recording:true, sessionStart:null};
+let settings = {limit:23.5, refP:1.0, recording:true, sessionStart:null, vLoc:'out', calF:1, calHist:[], arNames:{}};
 
 try { log = JSON.parse(localStorage.getItem(STORE) || '[]'); } catch(e) { log = []; }
+// Rows from v16 and earlier had one Aranet4 (kpa, co2, tempC, rh, pAge). File each session's
+// readings as inside or outside: the outside unit never sees chamber pressure, so a session
+// that went above 78 kPa (about 0.77 atm here) had its Aranet4 inside.
+(function migrate(){
+  const peak = {};
+  log.forEach(r => { if (!r.v && r.kpa != null) peak[r.s] = Math.max(peak[r.s] || 0, r.kpa); });
+  let n = 0;
+  log.forEach(r => {
+    if (r.v) return;
+    const R = (peak[r.s] || r.kpa || 0) > 78 ? 'In' : 'Out';
+    if (r.kpa != null) r['k' + R] = r.kpa;
+    if (r.co2 != null) r['c' + R] = r.co2;
+    if (r.tempC != null) r['t' + R] = r.tempC;
+    if (r.rh != null) r['h' + R] = r.rh;
+    if (r.pAge != null) r['a' + R] = r.pAge;
+    r.loc = R === 'In' ? 'in' : 'out'; r.calF = 1; r.v = 2;
+    delete r.co2; delete r.tempC; delete r.rh; delete r.pAge; n++;
+  });
+  if (n) { try { localStorage.setItem(STORE, JSON.stringify(log)); } catch(e) {} }
+})();
 let pauses = [];          // spans when iOS froze the page: {a, b}
 try { pauses = JSON.parse(localStorage.getItem('o2mon.pauses.v1') || '[]'); } catch(e) { pauses = []; }
 const savePauses = () => { try { localStorage.setItem('o2mon.pauses.v1', JSON.stringify(pauses.slice(-2000))); } catch(e) {} };
@@ -298,7 +338,7 @@ const saveEvents = () => { try { localStorage.setItem(EVENTS, JSON.stringify(eve
 function supplyAt(t){ let st = null; for (const e of events) { if (e.t <= t) st = e.on; else break; } return st; }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS) || '{}')); } catch(e) {}
 if (settings.recording && !settings.sessionStart) settings.sessionStart = Date.now();
-$('limit').value = settings.limit; $('refP').value = settings.refP.toFixed(3);
+$('limit').value = settings.limit; $('refP').value = settings.refP.toFixed(3); $('vLoc').value = settings.vLoc;
 
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(log)); } catch(e) {} };
 const saveSettings = () => { try { localStorage.setItem(SETTINGS, JSON.stringify(settings)); } catch(e) {} };
@@ -327,8 +367,9 @@ function dlog(text, bad){
 // ---------- physics ----------
 function compute(raw, kpa){
   const pAtm = kpa / STD_ATM_KPA;
-  const actual = raw * settings.refP / pAtm;
-  const po2Atm = raw / 100 * settings.refP;
+  const cal = raw * (settings.calF || 1);          // one-point calibration (slope)
+  const actual = cal * settings.refP / pAtm;
+  const po2Atm = cal / 100 * settings.refP;
   return {pAtm, actual, po2Atm};
 }
 
@@ -401,10 +442,10 @@ async function keepAwake(){
   startVideoAwake();
 }
 // iOS only lets media start from a tap, so try on every tap until something works.
-document.addEventListener('touchend', () => { if ((vBt || aranet) && !wakeLock && !(noSleepVid && !noSleepVid.paused)) { startVideoAwake(); keepAwake(); } }, {passive:true});
-document.addEventListener('click', () => { if ((vBt || aranet) && !wakeLock && !(noSleepVid && !noSleepVid.paused)) { startVideoAwake(); keepAwake(); } });
+document.addEventListener('touchend', () => { if ((vBt || anyAranet()) && !wakeLock && !(noSleepVid && !noSleepVid.paused)) { startVideoAwake(); keepAwake(); } }, {passive:true});
+document.addEventListener('click', () => { if ((vBt || anyAranet()) && !wakeLock && !(noSleepVid && !noSleepVid.paused)) { startVideoAwake(); keepAwake(); } });
 document.addEventListener('visibilitychange', () => {
-  if (!(vBt || aranet)) return;
+  if (!(vBt || anyAranet())) return;
   if (document.visibilityState === 'visible') { dlog('Page back in front'); keepAwake(); }
   else dlog('Page went to the background — iOS will pause monitoring', true);
 });
@@ -597,25 +638,29 @@ function onVernierValue(v){
   if (vFails || vRestarts) { dlog('Vernier: readings back'); vFails = 0; vRestarts = 0; }
   clearMsgIfAbout('Vernier');
   vLast = v; vLastAt = Date.now(); vSamples.push(v);
+  if (calRun) calRun.samples.push(v);
   const recent = vSamples.slice(-10);
   const avg = recent.reduce((a,b)=>a+b,0) / recent.length;
   $('vDetail').textContent = `Live raw ${v.toFixed(2)} % · ${vSamples.length} samples this minute`;
-  checkAlarm(pressureFresh() ? compute(avg, aranet.kpa).actual : null);
+  checkAlarm(pressureFresh() ? compute(avg, pSrc().kpa).actual : null);
 }
 
-// ---------- Aranet4 ----------
+// ---------- Aranet4 (two units: inside and outside the chamber) ----------
 // Pressure counts as fresh only if the Aranet4 measured it recently. Stale pressure is never
 // used to compute actual O2, so a dropped connection can't cause false highs or lows.
+// Actual O2 uses the pressure of the Aranet4 that sits with the Vernier (Settings).
 const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' timed out')), ms))]);
-// Fresh = we heard from the Aranet4, and its measurement is no older than one measurement
-// interval plus 30 s.
-// Reads are timed to the sensor's own measurement interval, so contact is expected about once
-// per interval; allow the same margin as for the measurement itself.
-function contactLimitMs(){ return staleLimitMs(); }
-function staleLimitMs(){ return ((aranet && aranet.interval) ? aranet.interval * 1000 : 60000) + 30000; }
-function pressureAge(){ return aranet && aranet.measuredAt ? Date.now() - aranet.measuredAt : Infinity; }
-function contactAge(){ return aranet && aranet.lastContact ? Date.now() - aranet.lastContact : Infinity; }
-function pressureFresh(){ return !!(aranet && aranet.kpa && contactAge() <= contactLimitMs() && pressureAge() <= staleLimitMs()); }
+const ROLES = ['in', 'out'];
+const ROLE_NAME = { in: 'Inside Aranet', out: 'Outside Aranet' };
+const units = { in: null, out: null };
+const anyAranet = () => !!(units.in || units.out);
+const srcRole = () => settings.vLoc === 'in' ? 'in' : 'out';
+const pSrc = () => units[srcRole()];
+function staleLimitMs(u){ return ((u && u.interval) ? u.interval * 1000 : 60000) + 30000; }
+function pressureAge(u = pSrc()){ return u && u.measuredAt ? Date.now() - u.measuredAt : Infinity; }
+function contactAge(u = pSrc()){ return u && u.lastContact ? Date.now() - u.lastContact : Infinity; }
+function unitFresh(u){ return !!(u && u.kpa && contactAge(u) <= staleLimitMs(u) && pressureAge(u) <= staleLimitMs(u)); }
+function pressureFresh(){ return unitFresh(pSrc()); }
 
 async function getAranetChar(server){
   for (const svc of ARANET_SERVICES){
@@ -626,63 +671,71 @@ async function getAranetChar(server){
   }
   throw new Error('Aranet4 readings service not found');
 }
-async function aranetConnect(){
-  const server = await withTimeout(aranet.device.gatt.connect(), 15000, 'Connect');
-  aranet.char = await withTimeout(getAranetChar(server), 10000, 'Service lookup');
-  if (!aranet.drops) dlog('Aranet4: connected');
+async function aranetConnect(u){
+  const server = await withTimeout(u.device.gatt.connect(), 15000, 'Connect');
+  u.char = await withTimeout(getAranetChar(server), 10000, 'Service lookup');
+  if (!u.drops) dlog(`${ROLE_NAME[u.role]}: connected`);
 }
-function applyAranet(d, source){
+function applyAranet(u, d, source){
   const now = Date.now();
   const measuredAt = now - (d.ago != null ? d.ago * 1000 : 0);
-  if (aranet.measuredAt && measuredAt < aranet.measuredAt - 5000) return; // older than what we have
-  if (d.hPa != null) aranet.kpa = d.hPa / 10;
-  if (aranet.fails >= 2) dlog(`Aranet4: readings back after ${aranet.fails} failed attempts`);
-  const isNew = !aranet.measuredAt || measuredAt > aranet.measuredAt + 5000;
-  Object.assign(aranet, { tempC:d.tempC, rh:d.rh, co2:d.co2, interval:d.interval || aranet.interval, measuredAt, lastContact: now, source, everOk:true, fails:0 });
+  if (u.measuredAt && measuredAt < u.measuredAt - 5000) return; // older than what we have
+  if (d.hPa != null) u.kpa = d.hPa / 10;
+  if (u.fails >= 2) dlog(`${ROLE_NAME[u.role]}: readings back after ${u.fails} failed attempts`);
+  const isNew = !u.measuredAt || measuredAt > u.measuredAt + 5000;
+  Object.assign(u, { tempC:d.tempC, rh:d.rh, co2:d.co2, interval:d.interval || u.interval, measuredAt, lastContact: now, source, everOk:true, fails:0 });
   // Next read: shortly after the sensor's next measurement; if this one wasn't new, look again in 10 s.
-  const iv = (aranet.interval || 60) * 1000;
-  aranet.nextReadAt = isNew ? Math.max(now + 5000, measuredAt + iv + 4000) : now + 10000;
-  clearMsgIfAbout('Aranet4');
-  if (d.co2 != null) { $('co2').innerHTML = `${d.co2} <small>ppm</small>`; $('gCO2').innerHTML = `${d.co2}<small>ppm</small>`; }
-  updateAranetStatus();
+  const iv = (u.interval || 60) * 1000;
+  u.nextReadAt = isNew ? Math.max(now + 5000, measuredAt + iv + 4000) : now + 10000;
+  clearMsgIfAbout(ROLE_NAME[u.role]);
+  updateLiveCO2();
+  updateAranetStatus(u);
 }
-function updateAranetStatus(){
-  if (!aranet) return;
-  const fresh = pressureFresh(), age = pressureAge();
-  $('aDot').className = fresh ? 'dot on' : 'dot wait';
+// Live CO2 / pressure numbers (between logged rows), from whichever units have fresh data.
+function updateLiveCO2(){
+  const ci = unitFresh(units.in) ? units.in.co2 : null, co = unitFresh(units.out) ? units.out.co2 : null;
+  if (ci != null || co != null) {
+    $('gCO2').innerHTML = ci != null ? `${ci}<small>ppm</small>` : `—<small>ppm</small>`;
+    $('gCO2o').textContent = `outside ${co != null ? co : '—'}`;
+    $('co2').innerHTML = `${ci ?? '—'} <small>in</small> · ${co ?? '—'} <small>out ppm</small>`;
+  }
+}
+function updateAranetStatus(u){
+  if (!u) return;
+  const r = u.role, fresh = unitFresh(u), age = pressureAge(u);
+  $('aDot_' + r).className = fresh ? 'dot on' : 'dot wait';
   const parts = [];
-  if (aranet.kpa) parts.push(`${aranet.kpa.toFixed(2)} kPa`, `${aranet.tempC.toFixed(1)} °C`, `${aranet.rh}% RH`);
-  if (isFinite(age)) parts.push(`measured ${Math.round(age/1000)} s ago`);
-  if (aranet.source === 'broadcast') parts.push('via broadcast');
-  if (aranet.reconnecting) parts.push('reconnecting…');
-  $('aDetail').textContent = parts.length ? parts.join(' · ') : 'Waiting for first reading…';
-  updateStale();
+  if (u.kpa) parts.push(`${u.kpa.toFixed(2)} kPa`, `${u.co2 ?? '—'} ppm`, `${u.tempC.toFixed(1)} °C`);
+  if (isFinite(age)) parts.push(`${Math.round(age/1000)} s ago`);
+  if (u.source === 'broadcast') parts.push('via broadcast');
+  if (u.reconnecting) parts.push('reconnecting…');
+  $('aDetail_' + r).textContent = parts.length ? parts.join(' · ') : 'Waiting for first reading…';
 }
-let aranetBusy = false;
-async function pollAranet(){
-  if (!aranet || aranetBusy) return;
-  aranetBusy = true;
+async function pollAranet(u){
+  if (!u || u.busy) return;
+  u.busy = true;
+  const who = ROLE_NAME[u.role];
   try {
     for (let attempt = 1; attempt <= 2; attempt++){
       try {
-        if (!aranet.char || !aranet.device.gatt.connected){ aranet.reconnecting = true; updateAranetStatus(); await aranetConnect(); aranet.reconnecting = false; }
-        const dv = await withTimeout(aranet.char.readValue(), 8000, 'Read');
-        aranet.reconnecting = false;
-        applyAranet(decodeAranet(dv), 'connection');
+        if (!u.char || !u.device.gatt.connected){ u.reconnecting = true; updateAranetStatus(u); await aranetConnect(u); u.reconnecting = false; }
+        const dv = await withTimeout(u.char.readValue(), 8000, 'Read');
+        u.reconnecting = false;
+        applyAranet(u, decodeAranet(dv), 'connection');
         return;
       } catch(e) {
-        aranet.fails = (aranet.fails || 0) + 1;
+        u.fails = (u.fails || 0) + 1;
         // One failure right after a drop is normal (the read was in flight); only flag repeats.
-        if (aranet.fails === 2 || aranet.fails % 10 === 0) dlog(`Aranet4: ${e.name && e.name !== 'Error' ? e.name + ': ' : ''}${e.message || e} (failure ${aranet.fails}, still retrying)`, true);
+        if (u.fails === 2 || u.fails % 10 === 0) dlog(`${who}: ${e.name && e.name !== 'Error' ? e.name + ': ' : ''}${e.message || e} (failure ${u.fails}, still retrying)`, true);
         // Drop the connection completely and start fresh; a half-open link otherwise fails forever.
-        aranet.char = null; aranet.selfClose = true;
-        try { aranet.device.gatt.disconnect(); } catch(_) {}
-        aranet.reconnecting = true;
+        u.char = null; u.selfClose = true;
+        try { u.device.gatt.disconnect(); } catch(_) {}
+        u.reconnecting = true;
         await new Promise(r => setTimeout(r, 1500));
       }
     }
-    aranet.nextReadAt = Date.now() + Math.min(30000, 5000 * aranet.fails);   // both tries failed: back off
-  } finally { aranetBusy = false; updateAranetStatus(); }
+    u.nextReadAt = Date.now() + Math.min(30000, 5000 * u.fails);   // both tries failed: back off
+  } finally { u.busy = false; updateAranetStatus(u); }
 }
 // Backup: Aranet4 broadcasts its readings when "Smart Home integrations" is on in Aranet Home.
 function decodeAranetAdvert(dv){
@@ -692,58 +745,68 @@ function decodeAranetAdvert(dv){
   return { co2: (co2 >> 15) ? null : co2, tempC: tRaw / 20, hPa: (pRaw >> 15) ? null : pRaw / 10,
            rh: dv.getUint8(14), batt: dv.getUint8(15), interval: dv.getUint16(17, true), ago: dv.getUint16(19, true) };
 }
-async function startAdvertWatch(device){
-  if (typeof device.watchAdvertisements !== 'function'){ dlog('Aranet4: broadcast backup not supported by this browser'); return; }
+async function startAdvertWatch(u){
+  const device = u.device, who = ROLE_NAME[u.role];
+  if (typeof device.watchAdvertisements !== 'function'){ dlog(`${who}: broadcast backup not supported by this browser`); return; }
   try {
     device.addEventListener('advertisementreceived', ev => {
-      if (!aranet || aranet.device !== device) return;
+      if (units[u.role] !== u) return;
       const md = ev.manufacturerData && ev.manufacturerData.get(0x0702);
       const d = decodeAranetAdvert(md);
-      if (!d){ if (md && !aranet.advWarned){ aranet.advWarned = true; dlog('Aranet4: turn on Smart Home integrations in Aranet Home to get backup readings'); } return; }
-      if (!aranet.advSeen){ aranet.advSeen = true; dlog('Aranet4: receiving backup readings from broadcasts'); }
-      applyAranet(d, 'broadcast');
+      if (!d){ if (md && !u.advWarned){ u.advWarned = true; dlog(`${who}: turn on Smart Home integrations in Aranet Home to get backup readings`); } return; }
+      if (!u.advSeen){ u.advSeen = true; dlog(`${who}: receiving backup readings from broadcasts`); }
+      applyAranet(u, d, 'broadcast');
     });
     await device.watchAdvertisements();
-    dlog('Aranet4: listening for broadcasts as a backup');
-  } catch(e) { dlog(`Aranet4: broadcast backup unavailable (${e.message || e})`); }
+    dlog(`${who}: listening for broadcasts as a backup`);
+  } catch(e) { dlog(`${who}: broadcast backup unavailable (${e.message || e})`); }
 }
-async function connectAranet(){
+async function connectAranet(role){
+  const who = ROLE_NAME[role], other = role === 'in' ? 'out' : 'in';
   unlockAudio(); msg('');
   if (!navigator.bluetooth) { msg('This browser has no Bluetooth access. On iPhone, open this page in the Bluefy browser.'); dlog('navigator.bluetooth missing', true); return; }
+  let u = units[role];
   try {
-    $('aDot').className = 'dot wait'; $('aDetail').textContent = 'Choose your Aranet4 in the list…';
+    $('aDot_' + role).className = 'dot wait'; $('aDetail_' + role).textContent = `Choose your ${role === 'in' ? 'inside' : 'outside'} Aranet4 in the list…`;
     const device = await chooser('Aranet', ARANET_SERVICES);
-    dlog(`Aranet4: picked "${device.name || 'unnamed'}"`);
-    for (let i = 0; i < 40 && aranetBusy; i++) await new Promise(r => setTimeout(r, 250));   // let a background reconnect finish
-    if (aranet && aranet.device !== device) { try { aranet.device.gatt.disconnect(); } catch(_) {} }
-    if (aranet && aranet.device === device && aranet.char && device.gatt.connected) { aranet.nextReadAt = 0; await pollAranet(); $('aBtn').textContent = 'Reconnect'; return; }
-    aranet = { device, char:null, fails:0 };
-    $('aDetail').textContent = 'Connecting… (iOS may ask for the PIN shown on the Aranet4 screen)';
+    dlog(`${who}: picked "${device.name || 'unnamed'}"`);
+    if (units[other] && units[other].device === device) {
+      updateAranetStatus(u);
+      if (!u) { $('aDot_' + role).className = 'dot'; $('aDetail_' + role).textContent = 'Not connected'; }
+      msg(`That Aranet4 (${device.name || 'unnamed'}) is already connected as the ${role === 'in' ? 'outside' : 'inside'} unit. Pick the other one.`, who);
+      return;
+    }
+    for (let i = 0; i < 40 && u && u.busy; i++) await new Promise(r => setTimeout(r, 250));   // let a background reconnect finish
+    if (u && u.device !== device) { try { u.selfClose = true; u.device.gatt.disconnect(); } catch(_) {} }
+    if (u && u.device === device && u.char && device.gatt.connected) { u.nextReadAt = 0; await pollAranet(u); $('aBtn_' + role).textContent = 'Reconnect'; return; }
+    u = units[role] = { role, device, char:null, fails:0 };
+    settings.arNames = Object.assign({}, settings.arNames, { [role]: device.name || '' }); saveSettings();
+    $('aDetail_' + role).textContent = 'Connecting… (iOS may ask for the PIN shown on the Aranet4 screen)';
     device.addEventListener('gattserverdisconnected', () => {
-      if (!aranet || aranet.device !== device) return;
-      aranet.char = null;
-      if (aranet.selfClose) { aranet.selfClose = false; return; }   // we closed it ourselves
-      aranet.drops = (aranet.drops || 0) + 1;
+      if (units[role] !== u) return;
+      u.char = null;
+      if (u.selfClose) { u.selfClose = false; return; }   // we closed it ourselves
+      u.drops = (u.drops || 0) + 1;
       // The Aranet4 closes idle links on its own. Nothing is lost: we reconnect at the next
       // scheduled read, which is when the next measurement is ready anyway.
-      dlog(`Aranet4: link closed by sensor (${aranet.drops} so far) — reconnects at next read`);
-      updateAranetStatus();
+      dlog(`${who}: link closed by sensor (${u.drops} so far) — reconnects at next read`);
+      updateAranetStatus(u);
     });
-    await aranetConnect();
-    $('aName').textContent = device.name || 'Aranet4';
-    $('aBtn').textContent = 'Reconnect';
-    await pollAranet();
-    startAdvertWatch(device);
+    await aranetConnect(u);
+    $('aName_' + role).textContent = `${role === 'in' ? 'Inside' : 'Outside'} · ${device.name || 'Aranet4'}`;
+    $('aBtn_' + role).textContent = 'Reconnect';
+    await pollAranet(u);
+    startAdvertWatch(u);
     keepAwake();
   } catch(e) {
-    $('aDot').className = aranet && aranet.everOk ? 'dot wait' : 'dot';
-    if (!(aranet && aranet.everOk)) $('aDetail').textContent = 'Not connected';
-    msg(explain(e, 'Aranet4'), 'Aranet4');
+    $('aDot_' + role).className = u && u.everOk ? 'dot wait' : 'dot';
+    if (!(u && u.everOk)) $('aDetail_' + role).textContent = 'Not connected';
+    msg(explain(e, who), who);
   }
 }
-setInterval(() => { if (aranet && Date.now() >= (aranet.nextReadAt || 0)) pollAranet(); }, 2000);
+setInterval(() => { ROLES.forEach(r => { const u = units[r]; if (u && Date.now() >= (u.nextReadAt || 0)) pollAranet(u); }); }, 2000);
 
-// ---------- stale-pressure warning ----------
+// ---------- stale-reading warning ----------
 function lowBeep(){
   if (!audioCtx) return;
   try {
@@ -758,42 +821,108 @@ function lowBeep(){
 }
 function updateStale(){
   const issues = [];
-  const pStale = !!(aranet && aranet.everOk && !pressureFresh());
-  const vStale = !!(vBt && !vernierFresh());
+  const src = pSrc(), srcRoleNow = srcRole();
   const fmt = ms => { const sec = Math.round(ms / 1000); return sec < 120 ? `${sec} s` : `${Math.round(sec / 60)} min`; };
+  const vStale = !!(vBt && !vernierFresh());
+  // The Aranet4 beside the Vernier: needed for actual O2. Missing entirely counts once the Vernier is up.
+  const pStale = !!(src ? (src.everOk && !unitFresh(src)) : (vBt && anyAranet()));
+  const otherRole = srcRoleNow === 'in' ? 'out' : 'in', ou = units[otherRole];
+  const oStale = !!(ou && ou.everOk && !unitFresh(ou));
   if (vStale) issues.push(`No O₂ readings from the Vernier for ${fmt(vernierAge())}`);
-  if (pStale) issues.push(`No fresh pressure for ${fmt(Math.min(pressureAge(), contactAge()))}`);
+  if (pStale) issues.push(src ? `No fresh pressure from the ${srcRoleNow === 'in' ? 'inside' : 'outside'} Aranet for ${fmt(Math.min(pressureAge(src), contactAge(src)))}`
+                              : `The ${srcRoleNow === 'in' ? 'inside' : 'outside'} Aranet (beside the Vernier) is not connected`);
+  if (oStale) issues.push(`No readings from the ${otherRole === 'in' ? 'inside' : 'outside'} Aranet for ${fmt(Math.min(pressureAge(ou), contactAge(ou)))}`);
   $('stale').hidden = !issues.length;
   if (!issues.length){ staleSilenced = false; return; }
-  if (vStale) checkAlarm(null);
+  const critical = vStale || pStale;
+  if (critical) checkAlarm(null);
   $('staleText').textContent = issues.join(' · ');
-  $('staleSub').textContent = 'Actual O₂ and the O₂ alarm are paused. The app is reconnecting on its own; other readings keep logging.';
-  const long = (vStale && vernierAge() > 60000) || (pStale && contactAge() > 90000);
+  $('staleSub').textContent = critical
+    ? 'Actual O₂ and the O₂ alarm are paused. The app is reconnecting on its own; other readings keep logging.'
+    : 'Oxygen readings are not affected. The app is reconnecting on its own.';
+  const long = (vStale && vernierAge() > 60000) || (pStale && src && contactAge(src) > 90000);
   if (!staleSilenced && long && Date.now() - staleBeepAt > 30000){ staleBeepAt = Date.now(); lowBeep(); }
 }
 $('staleAck').addEventListener('click', () => { staleSilenced = true; });
+
+// ---------- O2 calibration (one point, room air = 20.9%) ----------
+// The Vernier's electrochemical cell gives a signal in proportion to oxygen and zero at zero,
+// so drift is a change of slope. Calibrating multiplies every reading by one factor, chosen so
+// that room air reads 20.9% (after the usual pressure correction).
+let calRun = null;          // {until, samples:[]}
+const calFactor = () => settings.calF || 1;
+function updateCalUI(){
+  const f = calFactor();
+  if (calRun) {
+    const left = Math.max(0, Math.ceil((calRun.until - Date.now()) / 1000));
+    $('calState').textContent = `Calibrating… ${left} s (${calRun.samples.length} readings)`;
+    $('calBtn').disabled = true; return;
+  }
+  $('calBtn').disabled = false;
+  $('calReset').hidden = f === 1;
+  $('calState').textContent = f === 1 ? 'Factory calibration'
+    : `×${f.toFixed(4)} since ${new Date(settings.calAt).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})} (read ${settings.calFrom.toFixed(2)}% before)`;
+}
+function startCalibration(){
+  unlockAudio(); msg('');
+  if (!vernierFresh()) { msg('Calibration needs live Vernier readings. Connect the Vernier first.', 'cal'); return; }
+  if (!pressureFresh()) { msg(`Calibration needs a fresh pressure reading from the ${srcRole() === 'in' ? 'inside' : 'outside'} Aranet, the one beside the Vernier.`, 'cal'); return; }
+  const lastSup = events.length ? events[events.length - 1] : null;
+  if (lastSup && lastSup.on) { msg('Oxygen is marked ON. Calibrate in room air: turn the oxygen off, air out, and tap O₂ OFF first.', 'cal'); return; }
+  calRun = { until: Date.now() + 30000, samples: [] };
+  dlog('O₂ calibration started (30 s in room air)');
+  updateCalUI();
+}
+function finishCalibration(){
+  const run = calRun; calRun = null;
+  const n = run.samples.length;
+  if (n < 10) { msg(`Calibration failed: only ${n} Vernier readings in 30 s. Check the connection and try again.`, 'cal'); dlog('O₂ calibration failed: too few readings', true); updateCalUI(); return; }
+  if (!pressureFresh()) { msg('Calibration failed: the pressure reading went stale. Try again.', 'cal'); updateCalUI(); return; }
+  const avg = run.samples.reduce((a,b)=>a+b,0) / n;
+  const uncal = avg * settings.refP / (pSrc().kpa / STD_ATM_KPA);     // actual O2 % without any calibration
+  const f = 20.9 / uncal;
+  if (f < 0.8 || f > 1.25) {
+    msg(`Calibration refused: the sensor read ${uncal.toFixed(2)}% in what should be room air, too far from 20.9% to correct safely. Check that the air is fresh and the sensor is working.`, 'cal');
+    dlog(`O₂ calibration refused (read ${uncal.toFixed(2)}%)`, true); updateCalUI(); return;
+  }
+  settings.calF = f; settings.calAt = Date.now(); settings.calFrom = uncal;
+  settings.calHist = (settings.calHist || []).concat([{ t: settings.calAt, f, from: uncal }]).slice(-200);
+  saveSettings();
+  dlog(`O₂ calibrated: read ${uncal.toFixed(2)}% → now 20.90% (factor ×${f.toFixed(4)})`);
+  msg(`Calibrated. Room air read ${uncal.toFixed(2)}%; readings are now multiplied by ${f.toFixed(4)}.`, 'cal');
+  updateCalUI(); draw();
+}
+$('calBtn').addEventListener('click', startCalibration);
+$('calReset').addEventListener('click', () => {
+  settings.calF = 1; settings.calAt = Date.now(); settings.calFrom = null;
+  settings.calHist = (settings.calHist || []).concat([{ t: settings.calAt, f: 1, from: null }]).slice(-200);
+  saveSettings(); dlog('O₂ calibration reset to factory'); msg('Calibration reset to factory.', 'cal'); updateCalUI(); draw();
+});
 
 // ---------- minute logger ----------
 let nextTick = Math.ceil(Date.now() / 60000) * 60000;
 // iOS freezes the page when the screen locks or dims, or when another app is in front. While
 // frozen nothing runs: no readings, no logging, no alarm. Detect it so the log says so plainly,
-// and recover both sensors straight away when the page wakes up.
+// and recover the sensors straight away when the page wakes up.
 let lastTickAt = Date.now(), pauseCount = 0;
+const ageS = ms => isFinite(ms) ? Math.round(ms / 1000) + ' s' : 'none';
 async function tick(){
   const now = Date.now();
   const gap = now - lastTickAt; lastTickAt = now;
-  if (gap > 5000 && (vBt || aranet)) {
+  if (gap > 5000 && (vBt || anyAranet())) {
     pauseCount++;
     const sec = Math.round(gap / 1000);
     dlog(`App was PAUSED by iOS for ${sec < 120 ? sec + ' s' : Math.round(sec / 60) + ' min'} (screen lock/dim or app switch; pause #${pauseCount}) — no readings or alarm during that time`, true);
     pauses.push({ a: now - gap, b: now }); savePauses();
-    if (aranet) aranet.nextReadAt = 0;      // read pressure now
+    ROLES.forEach(r => { if (units[r]) units[r].nextReadAt = 0; });   // read pressure now
     vRestartAt = 0; vReconnectAt = 0;       // let the Vernier watchdog act now
+    if (calRun) { calRun = null; msg('Calibration was interrupted by an iOS pause. Tap Calibrate again.', 'cal'); }
   }
+  if (calRun && now >= calRun.until) finishCalibration(); else if (calRun) updateCalUI();
   const secs = Math.max(0, Math.round((nextTick - now)/1000));
-  $('countdown').textContent = !settings.recording ? 'Stopped' : (vDevice || aranet || DEMO) ? `${secs} s` : '—';
+  $('countdown').textContent = !settings.recording ? 'Stopped' : (vDevice || anyAranet() || DEMO) ? `${secs} s` : '—';
   $('countdown').classList.toggle('word', !settings.recording);
-  updateAranetStatus(); updateVernierStatus(); updateStale();
+  ROLES.forEach(r => updateAranetStatus(units[r])); updateVernierStatus(); updateStale();
   if (now < nextTick) return;
   nextTick = Math.ceil((now + 1) / 60000) * 60000;
   if (!settings.recording) { vSamples = []; if (viewEnd == null) draw(); return; }
@@ -801,23 +930,27 @@ async function tick(){
   const fresh = vernierFresh() ? vSamples : [];
   vSamples = [];
   const haveO2 = fresh.length > 0, ok = pressureFresh();
-  if (!haveO2 && !ok) {
-    if (vBt || aranet) {
-      $('stamp').textContent = 'Not logging: no fresh readings from either sensor';
-      const why = `no fresh readings: Vernier ${isFinite(vernierAge()) ? Math.round(vernierAge()/1000) + ' s' : 'none'}, Aranet4 ${isFinite(pressureAge()) ? Math.round(pressureAge()/1000) + ' s' : 'none'}`;
-      log.push({ t: now, raw:null, kpa:null, actual:null, po2Atm:null, s: settings.sessionStart, note: why }); save();
+  const fIn = unitFresh(units.in), fOut = unitFresh(units.out);
+  if (!haveO2 && !fIn && !fOut) {
+    if (vBt || anyAranet()) {
+      $('stamp').textContent = 'Not logging: no fresh readings from any sensor';
+      const why = `no fresh readings: Vernier ${ageS(vernierAge())}, inside Aranet ${ageS(pressureAge(units.in))}, outside Aranet ${ageS(pressureAge(units.out))}`;
+      log.push({ t: now, v: 2, raw:null, kpa:null, actual:null, po2Atm:null, s: settings.sessionStart, note: why }); save();
     }
     if (viewEnd == null) draw();
     return;
   }
   const raw = haveO2 ? fresh.reduce((a,b)=>a+b,0) / fresh.length : null;
-  const c = haveO2 && ok ? compute(raw, aranet.kpa) : { actual:null, po2Atm: haveO2 ? raw / 100 * settings.refP : null };
-  const age = pressureAge();
-  const why = !haveO2 ? `no O2: Vernier ${isFinite(vernierAge()) ? Math.round(vernierAge()/1000) + ' s' : 'none'} since last value`
-            : !ok ? `no pressure: Aranet4 reading ${isFinite(pressureAge()) ? Math.round(pressureAge()/1000) + ' s' : 'none'} old` : undefined;
-  const row = { t: now, note: why, raw, kpa: ok ? aranet.kpa : null, actual: c.actual, po2Atm: c.po2Atm,
-    tempC: ok ? aranet.tempC : null, rh: ok ? aranet.rh : null, co2: ok ? (aranet.co2 ?? null) : null,
-    pAge: isFinite(age) ? Math.round(age / 1000) : null, s: settings.sessionStart };
+  const src = pSrc();
+  const c = haveO2 && ok ? compute(raw, src.kpa) : { actual:null, po2Atm: haveO2 ? raw * calFactor() / 100 * settings.refP : null };
+  const why = !haveO2 ? `no O2: Vernier ${ageS(vernierAge())} since last value`
+            : !ok ? `no pressure from the ${srcRole() === 'in' ? 'inside' : 'outside'} Aranet (reading ${ageS(pressureAge(src))} old)` : undefined;
+  const row = { t: now, v: 2, note: why, raw, calF: calFactor(), loc: srcRole(), kpa: ok ? src.kpa : null, actual: c.actual, po2Atm: c.po2Atm, s: settings.sessionStart };
+  [['in', 'In', fIn], ['out', 'Out', fOut]].forEach(([r, R, f]) => {
+    const u = units[r]; if (!u || !f) return;
+    row['k' + R] = u.kpa; row['c' + R] = u.co2 ?? null; row['t' + R] = u.tempC; row['h' + R] = u.rh;
+    row['a' + R] = Math.round(pressureAge(u) / 1000);
+  });
   log.push(row); save();
   showRow(row); checkAlarm(c.actual); draw();
 }
@@ -826,10 +959,16 @@ setInterval(tick, 1000);
 function showRow(r){
   $('o2Actual').innerHTML = r.actual != null ? `${r.actual.toFixed(1)}<small>%</small>` : `—<small>%</small>`;
   $('gO2').innerHTML = $('o2Actual').innerHTML;
-  $('pAtm').innerHTML = r.kpa != null ? `${(r.kpa / STD_ATM_KPA).toFixed(3)} <small>atm</small>` : `— <small>atm · no fresh reading</small>`;
+  const atm = k => k != null ? (k / STD_ATM_KPA).toFixed(3) : '—';
+  $('pAtm').innerHTML = `${atm(r.kIn)} <small>in</small> · ${atm(r.kOut)} <small>out atm</small>`;
   $('pO2').innerHTML = r.po2Atm != null ? `${r.po2Atm.toFixed(3)} <small>atm · ${(r.po2Atm*STD_ATM_KPA).toFixed(1)} kPa</small>` : `— <small>atm</small>`;
-  $('o2Raw').innerHTML = r.raw != null ? `${r.raw.toFixed(2)} <small>%</small>` : `— <small>%</small>`;
-  if (r.co2 != null) { $('co2').innerHTML = `${r.co2} <small>ppm</small>`; $('gCO2').innerHTML = `${r.co2}<small>ppm</small>`; }
+  const f = r.calF || 1;
+  $('o2Raw').innerHTML = r.raw != null ? `${r.raw.toFixed(2)} <small>%${f !== 1 ? ` · ×${f.toFixed(3)} = ${(r.raw * f).toFixed(2)}%` : ''}</small>` : `— <small>%</small>`;
+  if (r.cIn != null || r.cOut != null) {
+    $('co2').innerHTML = `${r.cIn ?? '—'} <small>in</small> · ${r.cOut ?? '—'} <small>out ppm</small>`;
+    $('gCO2').innerHTML = `${r.cIn ?? '—'}<small>ppm</small>`;
+    $('gCO2o').textContent = `outside ${r.cOut ?? '—'}`;
+  }
   $('stamp').textContent = 'Last reading ' + new Date(r.t).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
   $('logCount').textContent = `${log.length} reading${log.length===1?'':'s'}` + (log.length ? ` since ${new Date(log[0].t).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'})}` : '');
 }
@@ -863,9 +1002,10 @@ function windowBounds(){
   const t1 = viewEnd ?? liveEnd();
   return { t0: t1 - rangeH * 3600e3, t1 };
 }
+const CH_H = 560;
 function draw(){
   const cv = $('chart'), dpr = window.devicePixelRatio || 1;
-  const W = cv.clientWidth, H = 460;
+  const W = cv.clientWidth, H = CH_H;
   cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
   const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
   const ink = css('--muted'), line = css('--line'), acc = css('--accent'), prs = css('--press'), alm = css('--alarm'), cc = css('--co2');
@@ -876,10 +1016,13 @@ function draw(){
   const rows = log.filter(r => r.t >= t0 - 5*60e3 && r.t <= t1 + 5*60e3);
   const inView = rows.filter(r => r.t >= t0 && r.t <= t1);
 
+  // four stacked graphs: O2 %, pressure (in/out), CO2 (in/out), CO2 inside minus outside
   const L = 46, R = 62, gap = 30;
-  const top1 = 10, h1 = 156, top2 = top1 + h1 + gap, h2 = 98, top3 = top2 + h2 + gap, h3 = H - top3 - 24;
+  const top1 = 10, h1 = 150, top2 = top1 + h1 + gap, h2 = 96, top3 = top2 + h2 + gap, h3 = 110, top4 = top3 + h3 + gap, h4 = H - top4 - 24;
+  const bottom = top4 + h4;
   const pw = W - L - R;
   const xOf = t => L + (t - t0) / span * pw;
+  const dCO2 = r => (r.cIn != null && r.cOut != null) ? r.cIn - r.cOut : null;
 
   // scales from the visible rows
   let oMin = 19, oMax = Math.max(settings.limit + 0.5, 24);
@@ -887,25 +1030,29 @@ function draw(){
   const oS = niceTicks(oMin, oMax, 5);
   const yO = v => top1 + h1 - (v - oS.lo) / (oS.hi - oS.lo) * h1;
   let pMin = Infinity, pMax = -Infinity;
-  inView.forEach(r => { if (r.kpa != null) { const p = r.kpa / STD_ATM_KPA; pMin = Math.min(pMin, p); pMax = Math.max(pMax, p); } });
+  inView.forEach(r => [r.kIn, r.kOut].forEach(k => { if (k != null) { const p = k / STD_ATM_KPA; pMin = Math.min(pMin, p); pMax = Math.max(pMax, p); } }));
   if (!isFinite(pMin)) { pMin = 0.74; pMax = 0.76; }
   if (pMax - pMin < 0.01) { const m = (pMax + pMin) / 2; pMin = m - 0.005; pMax = m + 0.005; }
   const pS = niceTicks(pMin, pMax, 4);
   const yP = v => top2 + h2 - (v - pS.lo) / (pS.hi - pS.lo) * h2;
   let cMin = Infinity, cMax = -Infinity;
-  inView.forEach(r => { if (r.co2 != null) { cMin = Math.min(cMin, r.co2); cMax = Math.max(cMax, r.co2); } });
+  inView.forEach(r => [r.cIn, r.cOut].forEach(c => { if (c != null) { cMin = Math.min(cMin, c); cMax = Math.max(cMax, c); } }));
   if (!isFinite(cMin)) { cMin = 400; cMax = 800; }
   const cS = niceTicks(Math.max(0, cMin - 50), cMax + 50, 4);
   const yC = v => top3 + h3 - (v - cS.lo) / (cS.hi - cS.lo) * h3;
+  let dMax = 50;
+  inView.forEach(r => { const d = dCO2(r); if (d != null) dMax = Math.max(dMax, Math.abs(d) * 1.1); });
+  const dS = niceTicks(-dMax, dMax, 2);
+  const yD = v => top4 + h4 - (v - dS.lo) / (dS.hi - dS.lo) * h4;
 
-  // spans when iOS froze the page: grey hatched band, so gaps explain themselves
+  // spans when iOS froze the page: grey band, so gaps explain themselves
   if (pauses.length){
     ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H - 22); ctx.clip();
     ctx.fillStyle = ink; ctx.globalAlpha = .14;
-    pauses.forEach(z => { if (z.b < t0 || z.a > t1) return; ctx.fillRect(xOf(z.a), top1, Math.max(1.5, xOf(z.b) - xOf(z.a)), top3 + h3 - top1); });
+    pauses.forEach(z => { if (z.b < t0 || z.a > t1) return; ctx.fillRect(xOf(z.a), top1, Math.max(1.5, xOf(z.b) - xOf(z.a)), bottom - top1); });
     ctx.restore();
   }
-  // O2-supply-off periods: shaded band across all three graphs, with a line and label at each mark
+  // O2-supply-off periods: shaded band across all graphs, with a line and label at each mark
   if (events.length){
     const wc = css('--warn');
     ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H - 22); ctx.clip();
@@ -914,7 +1061,7 @@ function draw(){
       if (e.on) return;
       const a = e.t, b = i + 1 < events.length ? events[i + 1].t : Date.now();
       if (b < t0 || a > t1) return;
-      ctx.fillRect(xOf(a), top1, xOf(b) - xOf(a), top3 + h3 - top1);
+      ctx.fillRect(xOf(a), top1, xOf(b) - xOf(a), bottom - top1);
     });
     ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.textBaseline = 'top'; ctx.font = '600 10px ' + css('--display');
     const laneEnd = [-Infinity, -Infinity, -Infinity];   // labels stack in up to 3 rows so they never overlap
@@ -922,7 +1069,7 @@ function draw(){
       if (e.t < t0 || e.t > t1) return;
       const x = Math.round(xOf(e.t)) + .5;
       ctx.strokeStyle = e.on ? css('--ok') : wc;
-      ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, top3 + h3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, bottom); ctx.stroke();
       const lab = e.on ? 'O₂ on' : 'O₂ off', w = ctx.measureText(lab).width;
       const lx = Math.min(x + 3, L + pw - w - 2);
       const lane = laneEnd.findIndex(end => lx > end + 4);
@@ -934,6 +1081,15 @@ function draw(){
     });
     ctx.restore(); ctx.font = '11px ' + css('--display'); ctx.lineWidth = 1;
   }
+  // calibration marks: small tick at the top of the O2 graph
+  (settings.calHist || []).forEach(c => {
+    if (c.t < t0 || c.t > t1) return;
+    const x = Math.round(xOf(c.t)) + .5;
+    ctx.strokeStyle = acc; ctx.setLineDash([2,2]); ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, top1 + h1); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = acc; ctx.font = '600 10px ' + css('--display'); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(c.f === 1 ? 'cal reset' : 'cal', Math.min(x + 3, L + pw - 24), top1 + 2);
+    ctx.font = '11px ' + css('--display');
+  });
 
   // grid + y labels
   ctx.strokeStyle = line; ctx.fillStyle = ink; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
@@ -941,9 +1097,11 @@ function draw(){
   grid(oS, yO, v => v.toFixed(oS.dec) + '%');
   grid(pS, yP, v => v.toFixed(pS.dec));
   grid(cS, yC, v => String(Math.round(v)));
+  grid(dS, yD, v => (v > 0 ? '+' : '') + Math.round(v));
   ctx.textAlign = 'left'; ctx.fillStyle = acc; ctx.fillText('O₂ %', L+4, top1+8);
-  ctx.fillStyle = prs; ctx.fillText('atm', L+4, top2+8);
-  ctx.fillStyle = cc; ctx.fillText('CO₂ ppm', L+4, top3+8);
+  ctx.fillStyle = prs; ctx.fillText('atm  — in  ‐‐ out', L+4, top2+8);
+  ctx.fillStyle = cc; ctx.fillText('CO₂ ppm  — in  ‐‐ out', L+4, top3+8);
+  ctx.fillStyle = cc; ctx.fillText('CO₂ in − out', L+4, top4+8);
 
   // limit + 20.9 reference
   ctx.setLineDash([5,4]);
@@ -952,11 +1110,14 @@ function draw(){
   ctx.strokeStyle = ink; ctx.globalAlpha = .6; ctx.beginPath(); ctx.moveTo(L, yO(20.9)); ctx.lineTo(L+pw, yO(20.9)); ctx.stroke(); ctx.globalAlpha = 1;
   ctx.fillStyle = ink; ctx.fillText('20.9', L+pw+4, yO(20.9));
   ctx.setLineDash([]);
+  // zero line of the difference graph
+  ctx.strokeStyle = ink; ctx.globalAlpha = .7; ctx.beginPath(); ctx.moveTo(L, Math.round(yD(0)) + .5); ctx.lineTo(L+pw, Math.round(yD(0)) + .5); ctx.stroke(); ctx.globalAlpha = 1;
 
   // latest logged reading of each sensor, in the right margin of its graph
   {
     const last = k => { for (let i = log.length - 1; i >= 0; i--) if (log[i][k] != null) return log[i]; return null; };
-    const rv = last('raw'), rp = last('kpa'), rc = last('co2');
+    const lastD = () => { for (let i = log.length - 1; i >= 0; i--) if (dCO2(log[i]) != null) return log[i]; return null; };
+    const rv = last('raw'), rpi = last('kIn'), rpo = last('kOut'), rci = last('cIn'), rco = last('cOut'), rd = lastD();
     const old = r => !r || Date.now() - r.t > 3 * 60e3;          // greyed if older than 3 min
     const avoid = [yO(settings.limit), yO(20.9)];                  // keep clear of the 23.5% / 20.9 labels
     const place = (top, h, clash) => {
@@ -971,15 +1132,19 @@ function draw(){
       ctx.font = '700 12px ' + css('--display'); ctx.fillStyle = old(r) ? ink : color; ctx.globalAlpha = old(r) ? .55 : 1;
       ctx.fillText(val, x, y + 5); ctx.globalAlpha = 1;
     };
-    badge(place(top1, h1, avoid), 'Vernier', rv ? rv.raw.toFixed(2) + '%' : '—', acc, rv);
-    badge(place(top2, h2, []), 'Aranet', rp ? (rp.kpa / 101.325).toFixed(3) : '—', prs, rp);
-    badge(place(top3, h3, []), 'Aranet', rc ? String(rc.co2) : '—', cc, rc);
+    const f = rv ? (rv.calF || 1) : 1;
+    badge(place(top1, h1, avoid), f !== 1 ? 'Vernier (cal)' : 'Vernier', rv ? (rv.raw * f).toFixed(2) + '%' : '—', acc, rv);
+    badge(top2 + h2 * 0.28, 'In', rpi ? (rpi.kIn / STD_ATM_KPA).toFixed(3) : '—', prs, rpi);
+    badge(top2 + h2 * 0.78, 'Out', rpo ? (rpo.kOut / STD_ATM_KPA).toFixed(3) : '—', prs, rpo);
+    badge(top3 + h3 * 0.28, 'In', rci ? String(rci.cIn) : '—', cc, rci);
+    badge(top3 + h3 * 0.75, 'Out', rco ? String(rco.cOut) : '—', cc, rco);
+    badge(top4 + h4 * 0.55, 'In − out', rd ? ((dCO2(rd) > 0 ? '+' : '') + dCO2(rd)) : '—', cc, rd);
     ctx.font = '11px ' + css('--display'); ctx.textBaseline = 'middle';
   }
 
-  // solid dividers between the three graphs
+  // solid dividers between the graphs
   ctx.strokeStyle = css('--ink'); ctx.globalAlpha = .45; ctx.lineWidth = 1.5;
-  [top2 - gap / 2, top3 - gap / 2].forEach(y => { y = Math.round(y) + .5; ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(W - 4, y); ctx.stroke(); });
+  [top2 - gap / 2, top3 - gap / 2, top4 - gap / 2].forEach(y => { y = Math.round(y) + .5; ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(W - 4, y); ctx.stroke(); });
   ctx.globalAlpha = 1; ctx.lineWidth = 1;
 
   // x labels
@@ -992,23 +1157,26 @@ function draw(){
   }
 
   if (!rows.length){
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '13px ' + css('--body');
-    ctx.font = '12px ' + css('--body');
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '12px ' + css('--body');
     ctx.fillText(log.length ? 'No readings in this time window' : 'Waiting for the first reading', L + pw/2, top1 + h1/2);
     updatePanUI(t0, t1);
     return;
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H); ctx.clip();
-  const series = (yf, val, color) => {
-    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+  const series = (yf, val, color, dash) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.setLineDash(dash || []); ctx.beginPath();
     let prevT = null, last = null;
     rows.forEach(r => { const v = val(r); if (v == null) { prevT = null; return; } const x = xOf(r.t), y = yf(v); if (prevT == null || r.t - prevT > 5*60e3) ctx.moveTo(x,y); else ctx.lineTo(x,y); prevT = r.t; last = r; });
-    ctx.stroke();
+    ctx.stroke(); ctx.setLineDash([]);
     if (last && last.t <= t1) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(xOf(last.t), yf(val(last)), 3.5, 0, 7); ctx.fill(); }
   };
+  const DASH = [6, 4];
   series(yO, r => r.actual, acc);
-  series(yP, r => r.kpa != null ? r.kpa / STD_ATM_KPA : null, prs);
-  series(yC, r => r.co2 ?? null, cc);
+  series(yP, r => r.kIn != null ? r.kIn / STD_ATM_KPA : null, prs);
+  series(yP, r => r.kOut != null ? r.kOut / STD_ATM_KPA : null, prs, DASH);
+  series(yC, r => r.cIn ?? null, cc);
+  series(yC, r => r.cOut ?? null, cc, DASH);
+  series(yD, dCO2, cc);
   ctx.restore();
   updatePanUI(t0, t1);
 }
@@ -1051,7 +1219,7 @@ $('range').addEventListener('click', e => {
 });
 
 // ---------- mini connection dots by the graph ----------
-[['vDot','vDot2'], ['aDot','aDot2']].forEach(([src, dst]) => {
+[['vDot','vDot2'], ['aDot_in','aDot2_in'], ['aDot_out','aDot2_out']].forEach(([src, dst]) => {
   const copy = () => { $(dst).className = $(src).className; };
   copy(); new MutationObserver(copy).observe($(src), { attributes: true, attributeFilter: ['class'] });
 });
@@ -1095,27 +1263,50 @@ $('supUndo').addEventListener('click', () => {
 setInterval(() => { if (events.length) updateSupplyUI(); }, 15000);
 
 // ---------- CSV ----------
+const CSV_COLS = ['timestamp_iso','local_time',
+  'vernier_raw_o2_pct','o2_cal_factor','vernier_calibrated_o2_pct','vernier_location','o2_correction_pressure_atm',
+  'o2_partial_pressure_atm','o2_partial_pressure_kpa','actual_o2_pct',
+  'inside_pressure_kpa','inside_pressure_atm','inside_co2_ppm','inside_temp_c','inside_rh_pct','inside_age_s',
+  'outside_pressure_kpa','outside_pressure_atm','outside_co2_ppm','outside_temp_c','outside_rh_pct','outside_age_s',
+  'co2_inside_minus_outside_ppm','session_start','o2_supply','event','note'];
+const q = s => '"' + String(s).replace(/"/g, '""') + '"';
+function csvLine(o){ return CSV_COLS.map(k => o[k] == null ? '' : o[k]).join(','); }
 function csv(rows = log, evRange = null){
-  const head = 'timestamp_iso,local_time,vernier_raw_o2_pct,pressure_kpa,pressure_atm,o2_partial_pressure_atm,o2_partial_pressure_kpa,actual_o2_pct,aranet_temp_c,aranet_rh_pct,co2_ppm,pressure_age_s,session_start,o2_supply,event,note';
   const sup = t => { const v = supplyAt(t); return v == null ? '' : v ? 'on' : 'off'; };
-  const lines = rows.map(r => [
-    new Date(r.t).toISOString(),
-    '"' + new Date(r.t).toLocaleString() + '"',
-    r.raw != null ? r.raw.toFixed(3) : '', r.kpa != null ? r.kpa.toFixed(2) : '', r.kpa != null ? (r.kpa/STD_ATM_KPA).toFixed(4) : '',
-    r.po2Atm != null ? r.po2Atm.toFixed(4) : '', r.po2Atm != null ? (r.po2Atm*STD_ATM_KPA).toFixed(2) : '', r.actual != null ? r.actual.toFixed(2) : '',
-    r.tempC != null ? r.tempC.toFixed(1) : '', r.rh != null ? r.rh : '', r.co2 != null ? r.co2 : '', r.pAge != null ? r.pAge : '', r.s ? '"' + new Date(r.s).toLocaleString() + '"' : '',
-    sup(r.t), '', r.note ? '"' + r.note + '"' : ''
-  ].join(',')).map((line, i) => ({ t: rows[i].t, line }));
-  // Supply marks become their own rows, in time order, so none are lost between readings.
+  const stamp = t => ({ timestamp_iso: new Date(t).toISOString(), local_time: q(new Date(t).toLocaleString()) });
+  const lines = rows.map(r => {
+    const f = r.calF || 1, o = stamp(r.t);
+    if (r.raw != null) { o.vernier_raw_o2_pct = r.raw.toFixed(3); o.o2_cal_factor = f.toFixed(4); o.vernier_calibrated_o2_pct = (r.raw * f).toFixed(3); }
+    if (r.loc) o.vernier_location = r.loc === 'in' ? 'inside' : 'outside';
+    if (r.kpa != null) o.o2_correction_pressure_atm = (r.kpa / STD_ATM_KPA).toFixed(4);
+    if (r.po2Atm != null) { o.o2_partial_pressure_atm = r.po2Atm.toFixed(4); o.o2_partial_pressure_kpa = (r.po2Atm * STD_ATM_KPA).toFixed(2); }
+    if (r.actual != null) o.actual_o2_pct = r.actual.toFixed(2);
+    [['inside','In'], ['outside','Out']].forEach(([p, R]) => {
+      if (r['k' + R] != null) { o[p + '_pressure_kpa'] = r['k' + R].toFixed(2); o[p + '_pressure_atm'] = (r['k' + R] / STD_ATM_KPA).toFixed(4); }
+      if (r['c' + R] != null) o[p + '_co2_ppm'] = r['c' + R];
+      if (r['t' + R] != null) o[p + '_temp_c'] = r['t' + R].toFixed(1);
+      if (r['h' + R] != null) o[p + '_rh_pct'] = r['h' + R];
+      if (r['a' + R] != null) o[p + '_age_s'] = r['a' + R];
+    });
+    if (r.cIn != null && r.cOut != null) o.co2_inside_minus_outside_ppm = r.cIn - r.cOut;
+    if (r.s) o.session_start = q(new Date(r.s).toLocaleString());
+    o.o2_supply = sup(r.t);
+    if (r.note) o.note = q(r.note);
+    return { t: r.t, line: csvLine(o) };
+  });
+  // Supply marks, iOS pauses and calibrations become their own rows, in time order.
   const t0 = rows.length ? rows[0].t : -Infinity, t1 = rows.length ? rows[rows.length - 1].t : Infinity;
-  const evs = (evRange ? events.filter(e => e.t >= evRange[0] && e.t <= evRange[1]) : events.filter(e => e.t >= t0 - 60e3 && e.t <= Math.max(t1, Date.now())))
-    .map(e => ({ t: e.t, line: [new Date(e.t).toISOString(), '"' + new Date(e.t).toLocaleString() + '"', '', '', '', '', '', '', '', '', '', '', e.s ? '"' + new Date(e.s).toLocaleString() + '"' : '', e.on ? 'on' : 'off', e.on ? 'O2 ON' : 'O2 OFF', ''].join(',') }));
   const lo = evRange ? evRange[0] : t0 - 60e3, hi = evRange ? evRange[1] : Math.max(t1, Date.now());
-  const pz = pauses.filter(z => z.b >= lo && z.a <= hi).map(z => ({ t: z.a, line: [new Date(z.a).toISOString(), '"' + new Date(z.a).toLocaleString() + '"', '', '', '', '', '', '', '', '', '', '', '', sup(z.a), 'APP PAUSED',
-    `"iOS paused the page for ${Math.round((z.b - z.a) / 1000)} s, until ${new Date(z.b).toLocaleTimeString()} (screen lock or app switch)"`].join(',') }));
-  evs.push(...pz);
-  const all = lines.concat(evs).sort((a, b) => a.t - b.t).map(x => x.line);
-  return [head, ...all].join('\n') + '\n';
+  const extra = [];
+  events.filter(e => e.t >= lo && e.t <= hi).forEach(e => extra.push({ t: e.t, line: csvLine(Object.assign(stamp(e.t),
+    { session_start: e.s ? q(new Date(e.s).toLocaleString()) : null, o2_supply: e.on ? 'on' : 'off', event: e.on ? 'O2 ON' : 'O2 OFF' })) }));
+  pauses.filter(z => z.b >= lo && z.a <= hi).forEach(z => extra.push({ t: z.a, line: csvLine(Object.assign(stamp(z.a),
+    { o2_supply: sup(z.a), event: 'APP PAUSED', note: q(`iOS paused the page for ${Math.round((z.b - z.a) / 1000)} s, until ${new Date(z.b).toLocaleTimeString()} (screen lock or app switch)`) })) }));
+  (settings.calHist || []).filter(c => c.t >= lo && c.t <= hi).forEach(c => extra.push({ t: c.t, line: csvLine(Object.assign(stamp(c.t),
+    { o2_cal_factor: c.f.toFixed(4), o2_supply: sup(c.t), event: c.f === 1 ? 'O2 CAL RESET' : 'O2 CALIBRATED',
+      note: c.from != null ? q(`room air read ${c.from.toFixed(2)}% before calibration; now 20.90%`) : null })) }));
+  const all = lines.concat(extra).sort((a, b) => a.t - b.t).map(x => x.line);
+  return [CSV_COLS.join(','), ...all].join('\n') + '\n';
 }
 function fname(prefix = 'o2-log', t = Date.now()){ const d = new Date(t); const p = n => String(n).padStart(2,'0'); return `${prefix}-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.csv`; }
 $('shareBtn').addEventListener('click', () => {
@@ -1187,24 +1378,35 @@ $('limit').addEventListener('change', e => { const v = parseFloat(e.target.value
 $('refP').addEventListener('change', e => { const v = parseFloat(e.target.value); if (v > 0.3 && v < 1.5) { settings.refP = v; saveSettings(); msg('Calibration pressure changed. New readings use it; earlier log rows keep their values.'); } });
 
 $('vBtn').addEventListener('click', connectVernier);
-$('aBtn').addEventListener('click', connectAranet);
+$('aBtn_in').addEventListener('click', () => connectAranet('in'));
+$('aBtn_out').addEventListener('click', () => connectAranet('out'));
+ROLES.forEach(r => { const n = settings.arNames && settings.arNames[r]; if (n) $('aDetail_' + r).textContent = `Not connected · last used: ${n}`; });
+$('vLoc').addEventListener('change', e => {
+  settings.vLoc = e.target.value === 'in' ? 'in' : 'out'; saveSettings();
+  dlog(`Vernier location set to ${settings.vLoc === 'in' ? 'inside' : 'outside'} the chamber`);
+  msg(`Actual O₂ now uses the ${settings.vLoc === 'in' ? 'inside' : 'outside'} Aranet's pressure.`);
+});
 
 // ---------- demo (?demo) for testing without hardware ----------
 if (DEMO){
   const t = Date.now();
-  for (let i = 300; i > 0; i--){
-    const kpa = 75.9 + 0.25*Math.sin(i/90);
-    const raw = 20.9 * (kpa/STD_ATM_KPA) + (i < 40 ? (40-i)*0.03 : 0) + (Math.random()-.5)*0.05;
-    const c = compute(raw, kpa);
-    log.push({t: t - i*60e3, raw, kpa, actual:c.actual, po2Atm:c.po2Atm, tempC:21.4, rh:28, co2: Math.round(520 + 180*Math.sin(i/45) + (i < 60 ? (60-i)*4 : 0))});
+  // Example session: Vernier and one Aranet outside sampling bled gas, one Aranet inside.
+  for (let i = 120; i > 0; i--){
+    const m = 120 - i, kOut = 74.3 + 0.05*Math.sin(m/20);
+    const kIn = m < 10 ? 74.3 : Math.min(160, 74.3 + (m - 10) * 3.2);
+    const o2 = 20.9 + Math.min(2.7, Math.max(0, (m - 15) * 0.12)) - (m > 70 ? (m - 70) * 0.03 : 0);
+    const raw = o2 * (kOut / STD_ATM_KPA) + (Math.random()-.5)*0.03;
+    const c = compute(raw, kOut);
+    const cIn = Math.round(700 + m * 28 + (Math.random()-.5)*40), cOut = Math.round(cIn * 0.96 - 40 + (Math.random()-.5)*40);
+    log.push({t: t - i*60e3, v:2, raw, calF:1, loc:'out', kpa:kOut, actual:c.actual, po2Atm:c.po2Atm, kIn, cIn, tIn:21.4, hIn:30, aIn:30, kOut, cOut, tOut:20.8, hOut:24, aOut:30});
   }
-  aranet = {device:{gatt:{connected:true, disconnect(){}}}, char:{readValue: async () => new DataView(new Uint8Array([0x90,0x01, 0xAC,0x01, 0xA6,0x1D, 28, 90, 1, 60,0, 12,0]).buffer)}, kpa: 75.9, everOk:true, measuredAt: Date.now(), lastContact: Date.now(), interval:60, tempC:21.4, rh:28, co2:400};
+  ROLES.forEach(r => { units[r] = {role:r, device:{gatt:{connected:true, disconnect(){}}}, char:{readValue: async () => new DataView(new Uint8Array([0x90,0x01, 0xAC,0x01, 0xA6,0x1D, 28, 90, 1, 60,0, 12,0]).buffer)}, kpa: 75.9, everOk:true, measuredAt: Date.now(), lastContact: Date.now(), interval:60, tempC:21.4, rh:28, co2:400}; });
 }
 if (/[?&]test\b/.test(location.search)) {
-  window.__t = { setVBt: b => { vBt = b; }, onVernierValue, decodeAranetAdvert, setVDevice: v => { vDevice = v; }, get log(){ return log; } };
+  window.__t = { units, settings, compute, setVBt: b => { vBt = b; }, onVernierValue, decodeAranetAdvert, setVDevice: v => { vDevice = v; }, get log(){ return log; } };
 }
 
-updateRecUI(); updateSupplyUI();
+updateRecUI(); updateSupplyUI(); updateCalUI();
 if (log.length) showRow(log[log.length-1]);
 if (!settings.recording) $('stamp').textContent = 'Stopped · tap Start session to record';
 $('logCount').textContent = `${log.length} reading${log.length===1?'':'s'}`;
