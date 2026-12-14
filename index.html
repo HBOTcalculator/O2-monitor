@@ -107,6 +107,9 @@ canvas{width:100%;display:block}
 .nv{font:600 1.35rem/1.15 var(--display);font-variant-numeric:tabular-nums;color:var(--ink)}
 .gread{flex:1 1 100%;min-width:0;flex-wrap:nowrap;gap:14px}
 .gv small{font-size:.45em;color:var(--muted);font-weight:400;margin-left:3px;letter-spacing:0}
+.cursor-read{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 10px;font:.8rem/1.4 var(--display);font-variant-numeric:tabular-nums;color:var(--ink)}
+.cursor-read span{flex:1;min-width:0}
+.cursor-read button{min-height:32px;min-width:32px;padding:0;flex:none}
 .pan{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .pan button{min-height:38px;padding:6px 12px;font-size:.85rem}
 .pan-label{flex:1;min-width:120px;text-align:center;font:.8rem var(--display);color:var(--muted);font-variant-numeric:tabular-nums}
@@ -140,7 +143,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 <body>
 <main>
   <header>
-    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v17</span></h1>
+    <h1>ALTITUDE O₂ MONITOR <span style="color:var(--muted);font-weight:400">v18</span></h1>
     <p class="sub">Vernier Go Direct O₂ corrected by Aranet4 pressure, with Aranet4 units inside and outside the chamber. Logs once per minute.</p>
   </header>
 
@@ -248,13 +251,14 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
       <span><i style="background:var(--warn);height:10px;opacity:.35"></i>O₂ supply off</span>
       <span><i style="background:var(--muted);height:10px;opacity:.4"></i>App paused by iOS</span>
     </div>
+    <div class="cursor-read" id="cursorRead" hidden><span id="cursorText"></span><button id="cursorClear" type="button" aria-label="Remove the reading cursor">✕</button></div>
     <div class="pan">
       <button id="panBack" type="button" aria-label="Show earlier">‹ Earlier</button>
       <span id="panLabel" class="pan-label">Live</span>
       <button id="panFwd" type="button" aria-label="Show later">Later ›</button>
       <button id="panLive" type="button" class="primary" hidden>Back to now</button>
     </div>
-    <p class="note">Drag the graph sideways, or use Earlier and Later, to look back in time.</p>
+    <p class="note">Drag the graph sideways, or use Earlier and Later, to look back in time. Tap the graph to read every value at that moment; tap the line again to remove it.</p>
   </section>
 
   <section class="card" aria-label="Log">
@@ -262,6 +266,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
     <div class="controls">
       <button id="shareBtn" type="button">Export all</button>
       <button id="copyBtn" type="button">Copy CSV</button>
+      <button id="pngBtn" type="button">Save graph image</button>
       <button id="sessBtn" type="button" hidden>Export last session</button>
       <button id="diagBtn" type="button">Export connection log</button>
       <button id="clearBtn" type="button">Clear log</button>
@@ -289,7 +294,7 @@ textarea{width:100%;min-height:120px;font:.75rem var(--display);background:var(-
 const $ = id => document.getElementById(id);
 const STD_ATM_KPA = 101.325;
 const STORE = 'o2mon.log.v1', SETTINGS = 'o2mon.settings.v1', EVENTS = 'o2mon.events.v1';
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 const ARANET_SERVICES = ['0000fce0-0000-1000-8000-00805f9b34fb', 'f0cd1400-95da-4f4b-9ac8-aa55d312af0c'];
 const ARANET_READINGS = 'f0cd3001-95da-4f4b-9ac8-aa55d312af0c';
 const VERNIER_SERVICE = 'd91714ef-28b9-4f91-ba16-f0d9a604f112';
@@ -1003,26 +1008,54 @@ function windowBounds(){
   return { t0: t1 - rangeH * 3600e3, t1 };
 }
 const CH_H = 560;
-function draw(){
-  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
-  const W = cv.clientWidth, H = CH_H;
-  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
-  const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
-  const ink = css('--muted'), line = css('--line'), acc = css('--accent'), prs = css('--press'), alm = css('--alarm'), cc = css('--co2');
-  ctx.font = '11px ' + css('--display');
+let lay = null;          // layout of the on-screen graph (plot left edge, width, times) for taps
+let cursorT = null;      // time the reading cursor is set to (null = no cursor)
+// Light palette used for the exported graph image, so it prints and reads well anywhere.
+const EXPORT_PAL = { '--bg':'#ffffff', '--panel':'#ffffff', '--ink':'#14232b', '--muted':'#5b6d76', '--line':'#d3dde2',
+  '--accent':'#0b6f8a', '--press':'#7a5a12', '--co2':'#6a4c9c', '--ok':'#1d7a4c', '--warn':'#a86a00', '--alarm':'#c4242b' };
+// Clock-time gridlines: the smallest round step (minutes) whose labels fit, aligned to the local clock.
+const TIME_STEPS = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 240, 360, 720, 1440];
+function timeTicks(t0, t1, pw, labelW){
+  const spanMin = (t1 - t0) / 60e3;
+  const step = TIME_STEPS.find(s => pw * s / spanMin >= labelW + 14) || 1440;
+  const minor = step >= 60 ? step / (step === 180 || step === 360 ? 3 : 2) : step === 15 ? 5 : step === 20 ? 10 : step === 30 ? 10 : step >= 2 ? step / (step === 5 ? 5 : 2) : 0;
+  const first = (s) => {
+    const d = new Date(t0); d.setSeconds(0, 0);
+    if (s < 60) d.setMinutes(Math.floor(d.getMinutes() / s) * s);
+    else { d.setMinutes(0); const h = s / 60; d.setHours(Math.floor(d.getHours() / h) * h); }
+    let t = d.getTime(); while (t < t0) t += s * 60e3; return t;
+  };
+  const list = (s) => { const out = []; if (!s) return out; for (let t = first(s); t <= t1; t += s * 60e3) out.push(t); return out; };
+  return { step, major: list(step), minor: list(minor) };
+}
+const fmtHM = t => { const d = new Date(t); const h = d.getHours() % 12 || 12; return `${h}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const ampm = t => new Date(t).getHours() < 12 ? 'AM' : 'PM';
+// Nearest logged row to time t (within 3 min), for the cursor readout.
+function rowNear(t){
+  let best = null, bd = 3 * 60e3;
+  for (const r of log) { const d = Math.abs(r.t - t); if (d < bd && (r.raw != null || r.kIn != null || r.kOut != null)) { bd = d; best = r; } }
+  return best;
+}
 
-  const { t0, t1 } = windowBounds();
+// Draws the four graphs into ctx (already scaled to CSS pixels) for the window t0..t1.
+// opt: { pal (colour map; default = page theme), live (true on screen), cursor (time or null) }
+function render(ctx, W, H, t0, t1, opt = {}){
+  const P = opt.pal ? (k => opt.pal[k] ?? css(k)) : css;
+  const ink = P('--muted'), line = P('--line'), acc = P('--accent'), prs = P('--press'), alm = P('--alarm'), cc = P('--co2');
+  const FD = css('--display'), FB = css('--body');
+  ctx.font = '11px ' + FD;
   const span = Math.max(t1 - t0, 60e3);
   const rows = log.filter(r => r.t >= t0 - 5*60e3 && r.t <= t1 + 5*60e3);
   const inView = rows.filter(r => r.t >= t0 && r.t <= t1);
 
   // four stacked graphs: O2 %, pressure (in/out), CO2 (in/out), CO2 inside minus outside
   const L = 46, R = 62, gap = 30;
-  const top1 = 10, h1 = 150, top2 = top1 + h1 + gap, h2 = 96, top3 = top2 + h2 + gap, h3 = 110, top4 = top3 + h3 + gap, h4 = H - top4 - 24;
+  const top1 = 10, h1 = 150, top2 = top1 + h1 + gap, h2 = 96, top3 = top2 + h2 + gap, h3 = 110, top4 = top3 + h3 + gap, h4 = H - top4 - 30;
   const bottom = top4 + h4;
   const pw = W - L - R;
   const xOf = t => L + (t - t0) / span * pw;
   const dCO2 = r => (r.cIn != null && r.cOut != null) ? r.cIn - r.cOut : null;
+  if (opt.live) lay = { L, pw, t0, t1, span, top1, bottom };
 
   // scales from the visible rows
   let oMin = 19, oMax = Math.max(settings.limit + 0.5, 24);
@@ -1045,6 +1078,15 @@ function draw(){
   const dS = niceTicks(-dMax, dMax, 2);
   const yD = v => top4 + h4 - (v - dS.lo) / (dS.hi - dS.lo) * h4;
 
+  // clock-time gridlines through all four graphs
+  ctx.font = '11px ' + FD;
+  const TT = timeTicks(t0, t1, pw, ctx.measureText('12:30').width);
+  ctx.save(); ctx.strokeStyle = line; ctx.lineWidth = 1;
+  [[top1, top1 + h1], [top2, top2 + h2], [top3, top3 + h3], [top4, top4 + h4]].forEach(([a, b]) => {
+    TT.major.forEach(t => { const x = Math.round(xOf(t)) + .5; ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); });
+  });
+  ctx.restore();
+
   // spans when iOS froze the page: grey band, so gaps explain themselves
   if (pauses.length){
     ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H - 22); ctx.clip();
@@ -1054,7 +1096,7 @@ function draw(){
   }
   // O2-supply-off periods: shaded band across all graphs, with a line and label at each mark
   if (events.length){
-    const wc = css('--warn');
+    const wc = P('--warn');
     ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H - 22); ctx.clip();
     ctx.fillStyle = wc; ctx.globalAlpha = .16;
     events.forEach((e, i) => {
@@ -1063,12 +1105,12 @@ function draw(){
       if (b < t0 || a > t1) return;
       ctx.fillRect(xOf(a), top1, xOf(b) - xOf(a), bottom - top1);
     });
-    ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.textBaseline = 'top'; ctx.font = '600 10px ' + css('--display');
+    ctx.globalAlpha = 1; ctx.lineWidth = 1.5; ctx.textBaseline = 'top'; ctx.font = '600 10px ' + FD;
     const laneEnd = [-Infinity, -Infinity, -Infinity];   // labels stack in up to 3 rows so they never overlap
     events.forEach(e => {
       if (e.t < t0 || e.t > t1) return;
       const x = Math.round(xOf(e.t)) + .5;
-      ctx.strokeStyle = e.on ? css('--ok') : wc;
+      ctx.strokeStyle = e.on ? P('--ok') : wc;
       ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, bottom); ctx.stroke();
       const lab = e.on ? 'O₂ on' : 'O₂ off', w = ctx.measureText(lab).width;
       const lx = Math.min(x + 3, L + pw - w - 2);
@@ -1076,34 +1118,52 @@ function draw(){
       if (lane < 0) return;                                 // too crowded: line only (zoom in to see labels)
       laneEnd[lane] = lx + w;
       const ly = top1 + h1 - 13 - lane * 14;
-      ctx.fillStyle = css('--panel'); ctx.fillRect(lx - 1, ly - 1, w + 2, 13);
-      ctx.fillStyle = e.on ? css('--ok') : wc; ctx.fillText(lab, lx, ly);
+      ctx.fillStyle = P('--panel'); ctx.fillRect(lx - 1, ly - 1, w + 2, 13);
+      ctx.fillStyle = e.on ? P('--ok') : wc; ctx.fillText(lab, lx, ly);
     });
-    ctx.restore(); ctx.font = '11px ' + css('--display'); ctx.lineWidth = 1;
+    ctx.restore(); ctx.font = '11px ' + FD; ctx.lineWidth = 1;
   }
-  // calibration marks: small tick at the top of the O2 graph
+  // calibration marks: dotted line at the top of the O2 graph
   (settings.calHist || []).forEach(c => {
     if (c.t < t0 || c.t > t1) return;
     const x = Math.round(xOf(c.t)) + .5;
     ctx.strokeStyle = acc; ctx.setLineDash([2,2]); ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, top1 + h1); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = acc; ctx.font = '600 10px ' + css('--display'); ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillStyle = acc; ctx.font = '600 10px ' + FD; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText(c.f === 1 ? 'cal reset' : 'cal', Math.min(x + 3, L + pw - 24), top1 + 2);
-    ctx.font = '11px ' + css('--display');
+    ctx.font = '11px ' + FD;
   });
 
-  // grid + y labels
+  // horizontal grid + y labels
   ctx.strokeStyle = line; ctx.fillStyle = ink; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
   const grid = (S, yf, fmt) => S.ticks.forEach(v => { const y = Math.round(yf(v)) + .5; ctx.beginPath(); ctx.moveTo(L,y); ctx.lineTo(L+pw,y); ctx.stroke(); ctx.fillText(fmt(v), L-6, y); });
   grid(oS, yO, v => v.toFixed(oS.dec) + '%');
   grid(pS, yP, v => v.toFixed(pS.dec));
   grid(cS, yC, v => String(Math.round(v)));
   grid(dS, yD, v => (v > 0 ? '+' : '') + Math.round(v));
-  ctx.textAlign = 'left'; ctx.fillStyle = acc; ctx.fillText('O₂ %', L+4, top1+8);
-  ctx.fillStyle = prs; ctx.fillText('atm  — in  ‐‐ out', L+4, top2+8);
-  ctx.fillStyle = cc; ctx.fillText('CO₂ ppm  — in  ‐‐ out', L+4, top3+8);
-  ctx.fillStyle = cc; ctx.fillText('CO₂ in − out', L+4, top4+8);
+  // panel titles, with drawn line samples for inside (solid) and outside (dashed)
+  const title = (txt, color, y, swatches) => {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '11px ' + FD;
+    let x = L + 4; const w = ctx.measureText(txt).width;
+    const full = w + (swatches ? 8 + 2 * 30 + ctx.measureText('inout').width : 0);
+    ctx.fillStyle = P('--panel'); ctx.fillRect(x - 3, y - 7, full + 6, 14);   // titles sit in the gaps between graphs
+    ctx.fillStyle = color; ctx.fillText(txt, x, y); x += w + 8;
+    if (!swatches) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    [['in', []], ['out', [4, 3]]].forEach(([lab, dash]) => {
+      ctx.setLineDash(dash); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 16, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillText(lab, x + 20, y); x += 20 + ctx.measureText(lab).width + 10;
+    });
+    ctx.lineWidth = 1;
+  };
+  const titles = () => {
+    title('O₂ %', acc, top1 + 8);
+    title('atm', prs, top2 - 8, true);                  // in the gap above each graph, clear of the traces
+    title('CO₂ ppm', cc, top3 - 8, true);
+    title('CO₂ in − out', cc, top4 - 8);
+  };
 
   // limit + 20.9 reference
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '11px ' + FD;
   ctx.setLineDash([5,4]);
   ctx.strokeStyle = alm; ctx.beginPath(); ctx.moveTo(L, yO(settings.limit)); ctx.lineTo(L+pw, yO(settings.limit)); ctx.stroke();
   ctx.fillStyle = alm; ctx.fillText(settings.limit + '%', L+pw+4, yO(settings.limit));
@@ -1113,8 +1173,8 @@ function draw(){
   // zero line of the difference graph
   ctx.strokeStyle = ink; ctx.globalAlpha = .7; ctx.beginPath(); ctx.moveTo(L, Math.round(yD(0)) + .5); ctx.lineTo(L+pw, Math.round(yD(0)) + .5); ctx.stroke(); ctx.globalAlpha = 1;
 
-  // latest logged reading of each sensor, in the right margin of its graph
-  {
+  // latest logged reading of each sensor, in the right margin of its graph (on screen only)
+  if (opt.live) {
     const last = k => { for (let i = log.length - 1; i >= 0; i--) if (log[i][k] != null) return log[i]; return null; };
     const lastD = () => { for (let i = log.length - 1; i >= 0; i--) if (dCO2(log[i]) != null) return log[i]; return null; };
     const rv = last('raw'), rpi = last('kIn'), rpo = last('kOut'), rci = last('cIn'), rco = last('cOut'), rd = lastD();
@@ -1128,8 +1188,8 @@ function draw(){
     const badge = (y, who, val, color, r) => {
       const x = L + pw + 6;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = '9px ' + css('--body'); ctx.fillStyle = ink; ctx.fillText(who, x, y - 9);
-      ctx.font = '700 12px ' + css('--display'); ctx.fillStyle = old(r) ? ink : color; ctx.globalAlpha = old(r) ? .55 : 1;
+      ctx.font = '9px ' + FB; ctx.fillStyle = ink; ctx.fillText(who, x, y - 9);
+      ctx.font = '700 12px ' + FD; ctx.fillStyle = old(r) ? ink : color; ctx.globalAlpha = old(r) ? .55 : 1;
       ctx.fillText(val, x, y + 5); ctx.globalAlpha = 1;
     };
     const f = rv ? (rv.calF || 1) : 1;
@@ -1139,28 +1199,45 @@ function draw(){
     badge(top3 + h3 * 0.28, 'In', rci ? String(rci.cIn) : '—', cc, rci);
     badge(top3 + h3 * 0.75, 'Out', rco ? String(rco.cOut) : '—', cc, rco);
     badge(top4 + h4 * 0.55, 'In − out', rd ? ((dCO2(rd) > 0 ? '+' : '') + dCO2(rd)) : '—', cc, rd);
-    ctx.font = '11px ' + css('--display'); ctx.textBaseline = 'middle';
+    ctx.font = '11px ' + FD; ctx.textBaseline = 'middle';
   }
 
   // solid dividers between the graphs
-  ctx.strokeStyle = css('--ink'); ctx.globalAlpha = .45; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = P('--ink'); ctx.globalAlpha = .45; ctx.lineWidth = 1.5;
   [top2 - gap / 2, top3 - gap / 2, top4 - gap / 2].forEach(y => { y = Math.round(y) + .5; ctx.beginPath(); ctx.moveTo(4, y); ctx.lineTo(W - 4, y); ctx.stroke(); });
   ctx.globalAlpha = 1; ctx.lineWidth = 1;
 
-  // x labels
-  ctx.fillStyle = ink; ctx.textBaseline = 'top';
-  const nx = Math.max(2, Math.min(6, Math.floor(pw / 115)));
-  for (let i = 0; i <= nx; i++){
-    const t = t0 + span * i / nx;
-    ctx.textAlign = i === 0 ? 'left' : i === nx ? 'right' : 'center';
-    ctx.fillText(fmtTime(t), xOf(t), H - 16);
+  // time axis: tick marks (long at labelled times, short between) and clock labels
+  ctx.strokeStyle = ink; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(L, bottom + .5); ctx.lineTo(L + pw, bottom + .5); ctx.stroke();
+  TT.minor.forEach(t => { const x = Math.round(xOf(t)) + .5; ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, bottom + 4); ctx.stroke(); });
+  TT.major.forEach(t => { const x = Math.round(xOf(t)) + .5; ctx.beginPath(); ctx.moveTo(x, bottom); ctx.lineTo(x, bottom + 8); ctx.stroke(); });
+  ctx.fillStyle = ink; ctx.textBaseline = 'top'; ctx.font = '11px ' + FD;
+  let prevHalf = null, lastRight = -Infinity;
+  let pill = null;
+  if (opt.cursor != null && opt.cursor >= t0 && opt.cursor <= t1) {
+    const lab = new Date(opt.cursor).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+    ctx.font = '700 11px ' + FD; const w = ctx.measureText(lab).width + 10;
+    const lx = Math.max(2, Math.min(W - w - 2, xOf(opt.cursor) - w / 2));
+    pill = { lab, x: lx, w }; ctx.font = '11px ' + FD;
   }
+  TT.major.forEach(t => {
+    const half = ampm(t);
+    let lab = fmtHM(t); if (half !== prevHalf) lab += ' ' + half;   // AM/PM on the first label and wherever it changes
+    const w = ctx.measureText(lab).width, x = xOf(t);
+    let lx = x - w / 2; lx = Math.max(L - 4, Math.min(L + pw + R - w - 2, lx));
+    if (lx < lastRight + 6) { lab = fmtHM(t); }                      // drop AM/PM if it would collide
+    const w2 = ctx.measureText(lab).width; lx = Math.max(L - 4, Math.min(L + pw + R - w2 - 2, x - w2 / 2));
+    if (lx < lastRight + 4) return;
+    if (pill && lx < pill.x + pill.w + 4 && lx + w2 > pill.x - 4) return;   // hidden under the cursor's time
+    ctx.textAlign = 'left'; ctx.fillText(lab, lx, bottom + 10); lastRight = lx + w2;
+    if (lab.endsWith('M')) prevHalf = half;
+  });
 
   if (!rows.length){
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '12px ' + css('--body');
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = '12px ' + FB; ctx.fillStyle = ink;
     ctx.fillText(log.length ? 'No readings in this time window' : 'Waiting for the first reading', L + pw/2, top1 + h1/2);
-    updatePanUI(t0, t1);
-    return;
+    titles(); return;
   }
   ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H); ctx.clip();
   const series = (yf, val, color, dash) => {
@@ -1171,14 +1248,49 @@ function draw(){
     if (last && last.t <= t1) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(xOf(last.t), yf(val(last)), 3.5, 0, 7); ctx.fill(); }
   };
   const DASH = [6, 4];
-  series(yO, r => r.actual, acc);
-  series(yP, r => r.kIn != null ? r.kIn / STD_ATM_KPA : null, prs);
-  series(yP, r => r.kOut != null ? r.kOut / STD_ATM_KPA : null, prs, DASH);
-  series(yC, r => r.cIn ?? null, cc);
-  series(yC, r => r.cOut ?? null, cc, DASH);
-  series(yD, dCO2, cc);
+  const S = [
+    [yO, r => r.actual, acc], [yP, r => r.kIn != null ? r.kIn / STD_ATM_KPA : null, prs], [yP, r => r.kOut != null ? r.kOut / STD_ATM_KPA : null, prs, DASH],
+    [yC, r => r.cIn ?? null, cc], [yC, r => r.cOut ?? null, cc, DASH], [yD, dCO2, cc]];
+  S.forEach(s => series(...s));
+  ctx.restore(); titles(); ctx.save(); ctx.beginPath(); ctx.rect(L, 0, pw, H); ctx.clip();
+  // reading cursor: vertical line through all graphs, dots where it meets each trace, time at the bottom
+  if (opt.cursor != null && opt.cursor >= t0 && opt.cursor <= t1) {
+    const r = rowNear(opt.cursor), x = Math.round(xOf(opt.cursor)) + .5;
+    ctx.strokeStyle = P('--ink'); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, top1); ctx.lineTo(x, bottom); ctx.stroke();
+    if (r) S.forEach(([yf, val, color]) => { const v = val(r); if (v == null) return; ctx.fillStyle = P('--panel'); ctx.beginPath(); ctx.arc(x, yf(v), 5, 0, 7); ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(); });
+  }
   ctx.restore();
+  if (pill) {
+    ctx.font = '700 11px ' + FD;
+    ctx.fillStyle = P('--ink'); ctx.fillRect(pill.x, bottom + 8, pill.w, 16);
+    ctx.fillStyle = P('--panel'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(pill.lab, pill.x + 5, bottom + 16.5);
+  }
+}
+function draw(){
+  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = CH_H;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  const { t0, t1 } = windowBounds();
+  render(ctx, W, H, t0, t1, { live: true, cursor: cursorT });
   updatePanUI(t0, t1);
+  updateCursorRead();
+}
+// Readout under the graph for the cursor time
+function updateCursorRead(){
+  const box = $('cursorRead');
+  if (cursorT == null) { box.hidden = true; return; }
+  const r = rowNear(cursorT);
+  const when = new Date(cursorT).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+  const atm = k => k != null ? (k / STD_ATM_KPA).toFixed(3) : '—';
+  const sup = supplyAt(cursorT);
+  $('cursorText').textContent = !r ? `${when} · no reading within 3 min`
+    : [`${new Date(r.t).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}`,
+       `O₂ ${r.actual != null ? r.actual.toFixed(2) + '%' : '—'}`,
+       `pressure ${atm(r.kIn)} in / ${atm(r.kOut)} out atm`,
+       `CO₂ ${r.cIn ?? '—'} in / ${r.cOut ?? '—'} out ppm` + (r.cIn != null && r.cOut != null ? ` (${r.cIn - r.cOut >= 0 ? '+' : ''}${r.cIn - r.cOut})` : ''),
+       sup == null ? null : `O₂ supply ${sup ? 'on' : 'off'}`].filter(Boolean).join(' · ');
+  box.hidden = false;
 }
 function updatePanUI(t0, t1){
   const live = !rangeH || viewEnd == null;
@@ -1197,9 +1309,27 @@ let drawQueued = false;
 function queueDraw(){ if (!drawQueued){ drawQueued = true; requestAnimationFrame(() => { drawQueued = false; draw(); }); } }
 (() => {
   const cv = $('chart'); let drag = null;
-  cv.addEventListener('pointerdown', e => { if (!rangeH) return; drag = { x: e.clientX, end: viewEnd ?? liveEnd() }; try { cv.setPointerCapture(e.pointerId); } catch(_) {} });
+  let down = null;
+  cv.addEventListener('pointerdown', e => {
+    down = { x: e.clientX, y: e.clientY, moved: false, view: viewEnd };
+    if (!rangeH) return; drag = { x: e.clientX, end: viewEnd ?? liveEnd() }; try { cv.setPointerCapture(e.pointerId); } catch(_) {}
+  });
+  cv.addEventListener('pointerup', e => {
+    if (!down) return;
+    const tap = !down.moved && Math.abs(e.clientX - down.x) < 8 && Math.abs(e.clientY - down.y) < 8;
+    const restore = down.view; down = null;
+    if (!tap || !lay) return;
+    viewEnd = restore;                                         // a tap never scrolls
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+    if (x < lay.L - 6 || x > lay.L + lay.pw + 6) return;
+    const t = lay.t0 + Math.max(0, Math.min(1, (x - lay.L) / lay.pw)) * lay.span;
+    const near = cursorT != null && Math.abs((cursorT - lay.t0) / lay.span * lay.pw + lay.L - x) < 14;
+    cursorT = near ? null : t;                                 // tap on the cursor again to remove it
+    draw();
+  });
   cv.addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (down && (Math.abs(e.clientX - down.x) >= 8 || Math.abs(e.clientY - down.y) >= 8)) down.moved = true;
+    if (!drag || !down || !down.moved) return;
     const span = rangeH * 3600e3, pw = cv.clientWidth - 108;
     viewEnd = clampEnd(drag.end - (e.clientX - drag.x) / pw * span);
     queueDraw();
@@ -1209,6 +1339,7 @@ function queueDraw(){ if (!drawQueued){ drawQueued = true; requestAnimationFrame
 $('panBack').addEventListener('click', () => { const span = rangeH * 3600e3; setViewEnd((viewEnd ?? liveEnd()) - span / 2); });
 $('panFwd').addEventListener('click', () => { const span = rangeH * 3600e3; setViewEnd((viewEnd ?? liveEnd()) + span / 2); });
 $('panLive').addEventListener('click', () => { viewEnd = null; draw(); });
+$('cursorClear').addEventListener('click', () => { cursorT = null; draw(); });
 window.addEventListener('resize', draw);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', draw);
 $('range').addEventListener('click', e => {
@@ -1311,18 +1442,45 @@ function csv(rows = log, evRange = null){
 function fname(prefix = 'o2-log', t = Date.now()){ const d = new Date(t); const p = n => String(n).padStart(2,'0'); return `${prefix}-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.csv`; }
 $('shareBtn').addEventListener('click', () => {
   if (!log.length) { msg('The log is empty.'); return; }
-  shareCsv(csv(), fname());
+  const a = log[0].t, b = Math.max(log[log.length - 1].t, a + 60e3);
+  shareFiles(csv(), fname(), graphFile(a, b, 'All readings', fname().replace('.csv', '.png')));
 });
-async function shareCsv(text, name){
-  const file = new File([text], name, {type:'text/csv'});
+// PNG of the four graphs for t0..t1, made synchronously so the share sheet still counts as a tap.
+function graphFile(t0, t1, heading, name){
   try {
-    if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name}); return; }
+    const W = 1100, HEAD = 78, H = HEAD + CH_H + 8, dpr = 2;
+    const cv = document.createElement('canvas'); cv.width = W * dpr; cv.height = H * dpr;
+    const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+    const pad = (t1 - t0) * 0.02;
+    const fmtD = t => new Date(t).toLocaleString([], {weekday:'short', month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
+    ctx.fillStyle = EXPORT_PAL['--ink']; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+    ctx.font = '600 20px ' + css('--display'); ctx.fillText('ALTITUDE O₂ MONITOR · ' + heading, 20, 14);
+    ctx.font = '13px ' + css('--body'); ctx.fillStyle = EXPORT_PAL['--muted'];
+    ctx.fillText(`${fmtD(t0)} – ${new Date(t1).toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})}  ·  Vernier ${settings.vLoc === 'in' ? 'inside' : 'outside'}  ·  O₂ calibration ×${calFactor().toFixed(4)}  ·  app v${APP_VERSION}`, 20, 42);
+    ctx.fillText('Pressure and CO₂: solid = inside Aranet, dashed = outside Aranet. Shaded = O₂ supply off; grey = app paused by iOS.', 20, 60);
+    ctx.save(); ctx.translate(0, HEAD); render(ctx, W, CH_H, t0 - pad, t1 + pad, { pal: EXPORT_PAL }); ctx.restore();
+    const url = cv.toDataURL('image/png'), bin = atob(url.split(',')[1]), arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new File([arr], name, { type: 'image/png' });
+  } catch(e) { dlog(`Graph image failed (${e.message || e})`, true); return null; }
+}
+async function shareCsv(text, name){ return shareFiles(text, name, null); }
+// Share the CSV and, when given, the graph image together in one share sheet.
+async function shareFiles(text, name, png){
+  const file = new File([text], name, {type:'text/csv'});
+  const both = png ? [file, png] : [file];
+  try {
+    if (navigator.canShare && navigator.canShare({files: both})) { await navigator.share({files: both, title: name}); return; }
+    if (png && navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name}); msg('This browser could only share the CSV. Use Save graph image for the picture.'); return; }
   } catch(e) { if (e.name === 'AbortError') return; }
   try {
-    const url = URL.createObjectURL(file); const a = document.createElement('a');
-    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    msg('CSV saved. If nothing appeared, use Copy CSV.');
+    both.forEach(f => {
+      const url = URL.createObjectURL(f); const a = document.createElement('a');
+      a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    });
+    msg(png ? 'CSV and graph image saved. If nothing appeared, use Copy CSV.' : 'CSV saved. If nothing appeared, use Copy CSV.');
   } catch(e) { showFallback(text); }
 }
 // ---------- sessions ----------
@@ -1337,7 +1495,7 @@ function exportSession(start){
   const rows = sessionRows(start);
   if (!rows.length) { msg('That session has no readings.'); return; }
   const end = (settings.recording && settings.sessionStart === start) ? Date.now() : (settings.lastSessionEnd || rows[rows.length - 1].t);
-  shareCsv(csv(rows, [start, end]), fname('o2-session', start));
+  shareFiles(csv(rows, [start, end]), fname('o2-session', start), graphFile(start, end, 'Session', fname('o2-session', start).replace('.csv', '.png')));
 }
 $('recBtn').addEventListener('click', () => {
   if (settings.recording){
@@ -1354,6 +1512,14 @@ $('recBtn').addEventListener('click', () => {
   }
 });
 $('sessBtn').addEventListener('click', () => exportSession(settings.lastSession));
+$('pngBtn').addEventListener('click', async () => {
+  if (!log.length) { msg('The log is empty.'); return; }
+  const { t0, t1 } = windowBounds(), name = fname('o2-graph').replace('.csv', '.png');
+  const f = graphFile(t0, Math.min(t1, Date.now()), 'Graph as shown', name); if (!f) return;
+  try { if (navigator.canShare && navigator.canShare({files:[f]})) { await navigator.share({files:[f], title:name}); return; } } catch(e) { if (e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(f); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
 function showFallback(text){ const ta = $('csvFallback'); ta.value = text; ta.hidden = false; ta.focus(); ta.select(); msg('Select all and copy the CSV text below.'); }
 $('copyBtn').addEventListener('click', async () => {
   if (!log.length) { msg('The log is empty.'); return; }
